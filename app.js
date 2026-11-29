@@ -53,6 +53,11 @@ async function refresh() {
     };
 
     $("gameStatus").textContent = status[data.phase] || "";
+    if (data.scheduledCrash) {
+      $("plannedCrashNotice").textContent = `اطلاعیه عمومی: دور ${data.scheduledCrash.roundId} از قبل برای سقوط روی ضریب ${Number(data.scheduledCrash.crashAt).toFixed(2)}x برنامه‌ریزی شده است.`;
+    } else {
+      $("plannedCrashNotice").textContent = "";
+    }
 
     const rocketPosition = Math.min(
       90,

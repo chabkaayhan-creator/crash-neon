@@ -81,6 +81,14 @@ async function loadData() {
 
   $("minCrash").value = adminData.settings.minCrash;
   $("maxCrash").value = adminData.settings.maxCrash;
+  $("targetRound").value = adminData.currentRoundId + 1;
+  if (adminData.scheduledCrash) {
+    message("scheduledCrashStatus", `برنامه فعال: دور ${adminData.scheduledCrash.roundId} با ضریب ${Number(adminData.scheduledCrash.crashAt).toFixed(2)}x`);
+    $("targetRound").value = adminData.scheduledCrash.roundId;
+    $("targetCrash").value = adminData.scheduledCrash.crashAt;
+  } else {
+    message("scheduledCrashStatus", "در حال حاضر نتیجه‌ای برنامه‌ریزی نشده است.");
+  }
 
   renderUsers();
   renderLedger();
@@ -139,6 +147,30 @@ $("saveSettingsBtn").addEventListener("click", async () => {
     await loadData();
   } catch (error) {
     message("settingsMessage", error.message);
+  }
+});
+
+$("saveScheduledCrashBtn").addEventListener("click", async () => {
+  try {
+    const result = await adminApi("/api/admin/schedule-crash", "POST", {
+      roundId: Number($("targetRound").value),
+      crashAt: Number($("targetCrash").value)
+    });
+    message("scheduledCrashMessage", `ثبت شد: دور ${result.scheduledCrash.roundId} با ضریب ${Number(result.scheduledCrash.crashAt).toFixed(2)}x`);
+    await loadData();
+  } catch (error) {
+    message("scheduledCrashMessage", error.message);
+  }
+});
+
+$("clearScheduledCrashBtn").addEventListener("click", async () => {
+  try {
+    await adminApi("/api/admin/clear-scheduled-crash", "POST", {});
+    message("scheduledCrashMessage", "نتیجه برنامه‌ریزی‌شده لغو شد.");
+    $("targetCrash").value = "";
+    await loadData();
+  } catch (error) {
+    message("scheduledCrashMessage", error.message);
   }
 });
 

@@ -43,6 +43,8 @@ function loadDB() {
 }
 
 let db = loadDB();
+if (!db.settings) db.settings = { minCrash: 1.2, maxCrash: 5 };
+if (!Object.prototype.hasOwnProperty.call(db, "scheduledCrash")) db.scheduledCrash = null;
 
 function saveDB() {
   fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
@@ -120,7 +122,8 @@ function gameSnapshot(req) {
     roundId: game.roundId,
     user: user ? publicUser(user) : null,
     myBet,
-    history: game.history.slice(0, 15)
+    history: game.history.slice(0, 15),
+    scheduledCrash: db.scheduledCrash || game.plannedCrash || null
   };
 }
 
@@ -330,8 +333,30 @@ app.get("/api/admin/data", requireAdmin, (req, res) => {
     users: db.users.map(publicUser),
     ledger: db.ledger,
     rounds: db.rounds.slice(0, 100),
-    settings: db.settings
+    settings: db.settings,
+    scheduledCrash: db.scheduledCrash,
+    currentRoundId: game.roundId
   });
+});
+
+app.post("/api/admin/schedule-crash", requireAdmin, (req, res) => {
+  const roundId = Number(req.body.roundId);
+  const crashAt = Number(req.body.crashAt);
+  if (!Number.isSafeInteger(roundId) || roundId <= game.roundId) {
+    return res.status(400).json({ error: "شماره دور باید از دور فعلی بزرگ‌تر باشد." });
+  }
+  if (!Number.isFinite(crashAt) || crashAt < 1.01 || crashAt > 1000) {
+    return res.status(400).json({ error: "ضریب باید بین ۱٫۰۱ تا ۱۰۰۰ باشد." });
+  }
+  db.scheduledCrash = { roundId, crashAt: Number(crashAt.toFixed(2)) };
+  saveDB();
+  res.json({ success: true, scheduledCrash: db.scheduledCrash });
+});
+
+app.post("/api/admin/clear-scheduled-crash", requireAdmin, (req, res) => {
+  db.scheduledCrash = null;
+  saveDB();
+  res.json({ success: true });
 });
 
 app.post("/api/admin/coins", requireAdmin, (req, res) => {
@@ -399,7 +424,15 @@ function startRound() {
   game.roundId++;
   game.phase = "waiting";
   game.multiplier = 1;
-  game.crashAt = randomCrash();
+  game.plannedCrash = null;
+  if (db.scheduledCrash && Number(db.scheduledCrash.roundId) === game.roundId) {
+    game.crashAt = Number(db.scheduledCrash.crashAt);
+    game.plannedCrash = { ...db.scheduledCrash };
+    db.scheduledCrash = null;
+    saveDB();
+  } else {
+    game.crashAt = randomCrash();
+  }
   game.startedAt = null;
   game.bets = {};
 
@@ -447,7 +480,7 @@ app.get("/admin", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "admin.html"));
 });
 
-const PORT = Number(process.env.PORT) || 5000;
+const PORT = Number(process.env.PORT) || 3000;
 
 app.listen(PORT, () => {
   console.log("CRASH NEON is running on port " + PORT);
