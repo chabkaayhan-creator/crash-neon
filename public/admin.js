@@ -76,6 +76,21 @@ function renderRounds() {
   `).join("") || "<p>هنوز دوری ثبت نشده است.</p>";
 }
 
+function renderScheduledCrash() {
+  const planned = adminData.scheduledCrash;
+
+  if (planned) {
+    message(
+      "scheduledCrashMessage",
+      `برنامه ثبت‌شده: دور ${planned.roundId} با ضریب ${planned.crashAt}x`
+    );
+    $("targetRound").value = planned.roundId;
+    $("targetCrash").value = planned.crashAt;
+  } else {
+    message("scheduledCrashMessage", "هیچ نتیجه‌ای برنامه‌ریزی نشده است.");
+  }
+}
+
 async function loadData() {
   adminData = await adminApi("/api/admin/data");
 
@@ -85,6 +100,7 @@ async function loadData() {
   renderUsers();
   renderLedger();
   renderRounds();
+  renderScheduledCrash();
 }
 
 $("adminLoginBtn").addEventListener("click", async () => {
@@ -113,10 +129,7 @@ $("changeCoinsBtn").addEventListener("click", async () => {
       amount: Number($("coinAmount").value)
     });
 
-    message(
-      "coinMessage",
-      "موجودی جدید: " + result.user.coins + " سکه"
-    );
+    message("coinMessage", "موجودی جدید: " + result.user.coins + " سکه");
     await loadData();
   } catch (error) {
     message("coinMessage", error.message);
@@ -139,6 +152,43 @@ $("saveSettingsBtn").addEventListener("click", async () => {
     await loadData();
   } catch (error) {
     message("settingsMessage", error.message);
+  }
+});
+
+$("saveScheduledCrashBtn").addEventListener("click", async () => {
+  try {
+    const roundId = Number($("targetRound").value);
+    const crashAt = Number($("targetCrash").value);
+
+    if (!Number.isInteger(roundId) || roundId < 1) {
+      throw new Error("شماره دور معتبر نیست.");
+    }
+
+    if (!Number.isFinite(crashAt) || crashAt < 1.01 || crashAt > 1000) {
+      throw new Error("ضریب باید بین 1.01 و 1000 باشد.");
+    }
+
+    await adminApi("/api/admin/schedule-crash", "POST", {
+      roundId,
+      crashAt
+    });
+
+    await loadData();
+    message("scheduledCrashMessage", "برنامه ثبت شد و باید به بازیکنان اعلام شود.");
+  } catch (error) {
+    message("scheduledCrashMessage", error.message);
+  }
+});
+
+$("clearScheduledCrashBtn").addEventListener("click", async () => {
+  try {
+    await adminApi("/api/admin/clear-scheduled-crash", "POST");
+    $("targetRound").value = "";
+    $("targetCrash").value = "";
+    await loadData();
+    message("scheduledCrashMessage", "برنامه لغو شد.");
+  } catch (error) {
+    message("scheduledCrashMessage", error.message);
   }
 });
 
