@@ -53,7 +53,7 @@ function saveDB() {
 let game = {
   phase: "waiting",
   multiplier: 1,
-  roundId: 0,
+  roundId: Number(db.currentRoundId) || 0,
   crashAt: 2,
   startedAt: null,
   bets: {},
@@ -422,6 +422,9 @@ app.post("/api/admin/settings", requireAdmin, (req, res) => {
 
 function startRound() {
   game.roundId++;
+  db.currentRoundId = game.roundId;
+  saveDB();
+
   game.phase = "waiting";
   game.multiplier = 1;
   game.plannedCrash = null;
