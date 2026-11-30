@@ -485,7 +485,7 @@ app.get("/admin", (req, res) => {
 
 const PORT = Number(process.env.PORT) || 5000;
 
-app.listen(PORT, () => {
+app.listen(PORT, "0.0.0.0", () => {
   console.log("CRASH NEON is running on port " + PORT);
   startRound();
 });
