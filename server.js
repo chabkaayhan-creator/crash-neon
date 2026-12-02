@@ -196,7 +196,6 @@ function publicUser(user) {
 function gameSnapshot(req) {
   const user = getUser(req);
 
-  // به‌روزرسانی وضعیت آنلاین کاربر
   markUserOnline(user);
 
   const myBet = user ? game.bets[user.id] || null : null;
@@ -315,7 +314,32 @@ app.get("/api/me", (req, res) => {
 
 // وضعیت بازی
 app.get("/api/game", (req, res) => {
+  res.set("Cache-Control", "no-store");
   res.json(gameSnapshot(req));
+});
+
+// ثبت حضور کاربر و دریافت تعداد آنلاین‌ها
+app.post("/api/heartbeat", requireLogin, (req, res) => {
+  const user = getUser(req);
+
+  if (user) {
+    onlineUsers.set(user.id, Date.now());
+  }
+
+  res.set("Cache-Control", "no-store");
+  res.json({
+    success: true,
+    count: getOnlineCount()
+  });
+});
+
+// دریافت تعداد کاربران آنلاین
+app.get("/api/online-users", (req, res) => {
+  res.set("Cache-Control", "no-store");
+
+  res.json({
+    count: getOnlineCount()
+  });
 });
 
 // ثبت شرط به ریال
@@ -642,3 +666,4 @@ app.listen(PORT, "0.0.0.0", () => {
   console.log("CRASH NEON is running on port " + PORT);
   startRound();
 });
+
