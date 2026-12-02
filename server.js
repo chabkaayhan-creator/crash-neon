@@ -12,6 +12,66 @@ const app = express();
 
 app.use(express.json());
 
+// محدودیت تلاش‌های ورود و ثبت‌نام
+function createRateLimiter(
+  maxAttempts = 10,
+  windowMs = 15 * 60 * 1000,
+  useUsername = false
+) {
+  const attempts = new Map();
+
+  return (req, res, next) => {
+    const ip = req.ip || req.socket.remoteAddress || "unknown";
+    const username = useUsername
+      ? String(req.body.username || "").trim().toLowerCase()
+      : "";
+
+    const key = useUsername ? `${ip}:${username}` : ip;
+    const now = Date.now();
+
+    let record = attempts.get(key);
+
+    if (!record || now - record.start >= windowMs) {
+      record = { start: now, count: 0 };
+    }
+
+    if (record.count >= maxAttempts) {
+      const remainingSeconds = Math.ceil(
+        (windowMs - (now - record.start)) / 1000
+      );
+
+      res.set("Retry-After", String(remainingSeconds));
+
+      return res.status(429).json({
+        error: "تعداد تلاش‌ها زیاد است. ۱۵ دقیقه دیگر دوباره امتحان کن."
+      });
+    }
+
+    record.count++;
+    attempts.set(key, record);
+
+    // پاک‌سازی رکوردهای منقضی‌شده برای جلوگیری از رشد حافظه
+    if (attempts.size > 5000) {
+      for (const [savedKey, savedRecord] of attempts) {
+        if (now - savedRecord.start >= windowMs) {
+          attempts.delete(savedKey);
+        }
+      }
+    }
+
+    next();
+  };
+}
+
+const loginLimiter = createRateLimiter(10, 15 * 60 * 1000, true);
+const registerLimiter = createRateLimiter(10, 15 * 60 * 1000);
+const adminLoginLimiter = createRateLimiter(10, 15 * 60 * 1000, true);
+
+// تنظیمات امنیتی مدیر
+if (!process.env.ADMIN_USERNAME || !process.env.ADMIN_PASSWORD) {
+  throw new Error("ADMIN_USERNAME و ADMIN_PASSWORD باید تنظیم شوند.");
+}
+
 if (!process.env.SESSION_SECRET) {
   throw new Error("SESSION_SECRET تنظیم نشده است.");
 }
@@ -137,11 +197,11 @@ let game = {
 
 let adminPasswordHash;
 
-bcrypt.hash(
-  process.env.ADMIN_PASSWORD || "ChangeThisAdminPassword123!",
-  10
-).then(hash => {
+bcrypt.hash(process.env.ADMIN_PASSWORD, 10).then(hash => {
   adminPasswordHash = hash;
+}).catch(error => {
+  console.error("خطا در آماده‌سازی رمز مدیر:", error);
+  process.exit(1);
 });
 
 function randomCrash() {
@@ -213,7 +273,7 @@ function gameSnapshot(req) {
 }
 
 // ثبت‌نام
-app.post("/api/register", async (req, res) => {
+app.post("/api/register", registerLimiter, async (req, res) => {
   try {
     const username = String(req.body.username || "").trim();
     const password = String(req.body.password || "");
@@ -258,7 +318,15 @@ app.post("/api/register", async (req, res) => {
 
     req.session.userId = user.id;
 
-    res.json({ user: publicUser(user) });
+    req.session.save(error => {
+      if (error) {
+        return res.status(500).json({
+          error: "خطا در ذخیره نشست کاربر."
+        });
+      }
+
+      res.json({ user: publicUser(user) });
+    });
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "خطا در ثبت‌نام." });
@@ -266,7 +334,7 @@ app.post("/api/register", async (req, res) => {
 });
 
 // ورود کاربر
-app.post("/api/login", async (req, res) => {
+app.post("/api/login", loginLimiter, async (req, res) => {
   const username = String(req.body.username || "").trim();
   const password = String(req.body.password || "");
 
@@ -287,7 +355,11 @@ app.post("/api/login", async (req, res) => {
 
     req.session.userId = user.id;
 
-    req.session.save(() => {
+    req.session.save(error => {
+      if (error) {
+        return res.status(500).json({ error: "خطا در ذخیره نشست." });
+      }
+
       res.json({ user: publicUser(user) });
     });
   });
@@ -427,7 +499,7 @@ app.post("/api/cashout", requireLogin, (req, res) => {
 });
 
 // ورود مدیر
-app.post("/api/admin/login", async (req, res) => {
+app.post("/api/admin/login", adminLoginLimiter, async (req, res) => {
   const username = String(req.body.username || "");
   const password = String(req.body.password || "");
 
@@ -450,7 +522,13 @@ app.post("/api/admin/login", async (req, res) => {
 
     req.session.isAdmin = true;
 
-    req.session.save(() => {
+    req.session.save(error => {
+      if (error) {
+        return res.status(500).json({
+          error: "خطا در ذخیره نشست مدیر."
+        });
+      }
+
       res.json({ success: true });
     });
   });
@@ -666,4 +744,3 @@ app.listen(PORT, "0.0.0.0", () => {
   console.log("CRASH NEON is running on port " + PORT);
   startRound();
 });
-
