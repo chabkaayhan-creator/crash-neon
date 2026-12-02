@@ -39,6 +39,10 @@ const pool = new Pool({
   connectionTimeoutMillis: 15000
 });
 
+pool.on("error", error => {
+  console.error("Database pool error:", error);
+});
+
 app.use(session({
   store: new PgSession({
     pool,
@@ -65,10 +69,9 @@ app.get("/admin", (req, res) => {
 const MIN_BET = 100000;
 const WAIT_TIME = 5000;
 const ROUND_INTERVAL = 100;
-const ONLINE_TIMEOUT = 45000;
 
 let game = {
-  phase: "waiting",
+  phase: "idle",
   roundId: null,
   multiplier: 1,
   startedAt: null,
@@ -158,9 +161,7 @@ async function transaction(callback) {
 
   try {
     await client.query("BEGIN");
-
     const result = await callback(client);
-
     await client.query("COMMIT");
     return result;
   } catch (error) {
@@ -231,7 +232,8 @@ async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS idx_bets_round ON bets(round_id);
     CREATE INDEX IF NOT EXISTS idx_bets_user ON bets(user_id);
     CREATE INDEX IF NOT EXISTS idx_ledger_user ON ledger(user_id);
-    CREATE INDEX IF NOT EXISTS idx_rounds_created ON rounds(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_rounds_created
+      ON rounds(created_at DESC);
   `);
 
   // بازگشت شرط‌های فعال دورهای نیمه‌تمام هنگام خاموشی سرور
@@ -399,24 +401,23 @@ function calculateCrashPoint(seed, min, max) {
 
   const number = hash.readUIntBE(0, 6);
   const fraction = number / 281474976710656;
-
   const result = min + fraction * (max - min);
 
-  return Math.max(
-    1,
-    Math.floor(result * 100) / 100
-  );
+  return Math.max(1, Math.floor(result * 100) / 100);
 }
 
 /* شروع دور */
 
 async function startRound() {
-  if (game.phase === "waiting" || game.phase === "running") {
+  // اصلاح مهم: اولین دور هم باید شروع شود.
+  if (
+    game.roundId &&
+    (game.phase === "waiting" || game.phase === "running")
+  ) {
     return;
   }
 
   const settings = await getSettings();
-
   const seed = crypto.randomBytes(32).toString("hex");
 
   const seedHash = crypto
@@ -458,13 +459,17 @@ async function startRound() {
 async function beginRound() {
   if (!game.roundId || game.phase !== "waiting") return;
 
+  const roundId = game.roundId;
+
   const result = await pool.query(`
     UPDATE rounds
     SET status = 'running', started_at = NOW()
     WHERE id = $1 AND status = 'waiting'
-  `, [game.roundId]);
+  `, [roundId]);
 
   if (!result.rowCount) return;
+
+  if (game.roundId !== roundId) return;
 
   game.phase = "running";
   game.startedAt = Date.now();
@@ -473,15 +478,14 @@ async function beginRound() {
 
 /* برداشت امن سود */
 
-async function cashoutBet(betId, userId, multiplier) {
+async function cashoutBet(betId, userId, multiplier, roundId) {
   return transaction(async client => {
-    // ابتدا قفل دور؛ برداشت و انفجار نمی‌توانند هم‌زمان تأیید شوند
     const roundResult = await client.query(`
       SELECT id, status, crash_point
       FROM rounds
       WHERE id = $1
       FOR UPDATE
-    `, [game.roundId]);
+    `, [roundId]);
 
     if (!roundResult.rowCount) return null;
 
@@ -557,7 +561,7 @@ async function cashoutBet(betId, userId, multiplier) {
   });
 }
 
-/* پایان دور و ثبت باخت شرط‌های باقی‌مانده */
+/* پایان دور */
 
 async function finishRound() {
   const roundId = game.roundId;
@@ -574,7 +578,6 @@ async function finishRound() {
     `, [roundId]);
 
     if (!roundResult.rowCount) return;
-
     if (roundResult.rows[0].status !== "running") return;
 
     await client.query(`
@@ -592,6 +595,8 @@ async function finishRound() {
         AND status = 'active'
     `, [roundId]);
   });
+
+  if (game.roundId !== roundId) return;
 
   game.phase = "crashed";
   game.multiplier = Number(game.crashAt);
@@ -621,12 +626,12 @@ async function gameTick() {
   try {
     if (game.phase !== "running" || !game.startedAt) return;
 
+    const roundId = game.roundId;
     const elapsed = Date.now() - game.startedAt;
     const rawMultiplier = Math.exp(elapsed * 0.00006);
 
     game.multiplier = Number(rawMultiplier.toFixed(2));
 
-    // ابتدا انفجار بررسی می‌شود؛ بعد از انفجار هیچ برداشت خودکاری مجاز نیست
     if (rawMultiplier >= game.crashAt) {
       await finishRound();
       return;
@@ -641,7 +646,7 @@ async function gameTick() {
         AND auto_cashout <= $2
         AND auto_cashout < $3
     `, [
-      game.roundId,
+      roundId,
       game.multiplier,
       game.crashAt
     ]);
@@ -650,7 +655,8 @@ async function gameTick() {
       await cashoutBet(
         Number(bet.id),
         Number(bet.user_id),
-        Number(bet.auto_cashout)
+        Number(bet.auto_cashout),
+        roundId
       );
     }
   } catch (error) {
@@ -663,9 +669,7 @@ async function gameTick() {
 /* ثبت‌نام */
 
 app.post("/api/register", asyncRoute(async (req, res) => {
-  const key = `register:${req.ip}`;
-
-  if (!rateLimit(key, 5)) {
+  if (!rateLimit(`register:${req.ip}`, 5)) {
     return res.status(429).json({
       error: "تعداد ثبت‌نام‌ها زیاد است. بعداً دوباره امتحان کنید."
     });
@@ -696,7 +700,6 @@ app.post("/api/register", asyncRoute(async (req, res) => {
     `, [username, passwordHash]);
 
     await regenerateSession(req);
-
     req.session.userId = Number(result.rows[0].id);
 
     res.json({
@@ -724,9 +727,8 @@ app.post("/api/register", asyncRoute(async (req, res) => {
 app.post("/api/login", asyncRoute(async (req, res) => {
   const username = cleanUsername(req.body.username);
   const password = String(req.body.password || "");
-  const key = `user:${req.ip}`;
 
-  if (!rateLimit(key, 10)) {
+  if (!rateLimit(`user:${req.ip}`, 10)) {
     return res.status(429).json({
       error: "تعداد تلاش‌ها زیاد است. بعداً دوباره امتحان کنید."
     });
@@ -750,7 +752,6 @@ app.post("/api/login", asyncRoute(async (req, res) => {
   const user = result.rows[0];
 
   await regenerateSession(req);
-
   req.session.userId = Number(user.id);
 
   await pool.query(`
@@ -864,16 +865,29 @@ app.post("/api/bet", requireUser, asyncRoute(async (req, res) => {
     });
   }
 
-  const autoCashout = Number(req.body.autoCashout);
+  let validAuto = null;
 
-  const validAuto = Number.isFinite(autoCashout) &&
-    autoCashout >= 1.01 &&
-    autoCashout <= 1000
-    ? autoCashout
-    : null;
+  if (
+    req.body.autoCashout !== undefined &&
+    req.body.autoCashout !== null &&
+    req.body.autoCashout !== ""
+  ) {
+    const autoCashout = Number(req.body.autoCashout);
+
+    if (
+      !Number.isFinite(autoCashout) ||
+      autoCashout < 1.01 ||
+      autoCashout > 1000
+    ) {
+      return res.status(400).json({
+        error: "ضریب برداشت خودکار باید بین ۱٫۰۱ تا ۱۰۰۰ باشد."
+      });
+    }
+
+    validAuto = autoCashout;
+  }
 
   const result = await transaction(async client => {
-    // قفل دور از ثبت شرط هم‌زمان با شروع بازی جلوگیری می‌کند
     const roundResult = await client.query(`
       SELECT id, status
       FROM rounds
@@ -910,8 +924,7 @@ app.post("/api/bet", requireUser, asyncRoute(async (req, res) => {
     const existing = await client.query(`
       SELECT id
       FROM bets
-      WHERE round_id = $1
-        AND user_id = $2
+      WHERE round_id = $1 AND user_id = $2
       LIMIT 1
     `, [roundId, userId]);
 
@@ -995,7 +1008,8 @@ app.post("/api/cashout", requireUser, asyncRoute(async (req, res) => {
   const result = await cashoutBet(
     Number(bet.rows[0].id),
     req.session.userId,
-    multiplier
+    multiplier,
+    roundId
   );
 
   if (!result) {
@@ -1015,9 +1029,7 @@ app.post("/api/cashout", requireUser, asyncRoute(async (req, res) => {
 /* ورود مدیر */
 
 app.post("/api/admin/login", asyncRoute(async (req, res) => {
-  const key = `admin:${req.ip}`;
-
-  if (!rateLimit(key, 5)) {
+  if (!rateLimit(`admin:${req.ip}`, 5)) {
     return res.status(429).json({
       error: "تلاش‌های ورود بیش از حد مجاز است."
     });
@@ -1037,7 +1049,6 @@ app.post("/api/admin/login", asyncRoute(async (req, res) => {
   }
 
   await regenerateSession(req);
-
   req.session.isAdmin = true;
 
   res.json({ success: true });
@@ -1290,7 +1301,6 @@ app.use((err, req, res, next) => {
 
 async function startServer() {
   await initializeDatabase();
-
   await startRound();
 
   setInterval(() => {
