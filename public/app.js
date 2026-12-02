@@ -1,8 +1,6 @@
 
 const $ = id => document.getElementById(id);
 
-const RIAL_PER_COIN = 100000;
-
 let loggedIn = false;
 let latestGame = null;
 let lastPhase = null;
@@ -10,7 +8,7 @@ let lastPhase = null;
 const rocket = document.querySelector(".rocket");
 
 function rial(value) {
-  return (Number(value || 0) * RIAL_PER_COIN).toLocaleString("fa-IR") + " ریال";
+  return Number(value || 0).toLocaleString("fa-IR") + " ریال";
 }
 
 async function api(url, method = "GET", data) {
@@ -192,25 +190,23 @@ $("logoutBtn").addEventListener("click", async () => {
   }
 });
 
-// ثبت شرط با مبلغ ریالی
+// ثبت شرط با مبلغ مستقیم ریالی
 $("betBtn").addEventListener("click", async () => {
   try {
     const amountRial = Number($("betAmount").value);
 
     if (
       !Number.isSafeInteger(amountRial) ||
-      amountRial < RIAL_PER_COIN ||
-      amountRial % RIAL_PER_COIN !== 0
+      amountRial < 100000 ||
+      amountRial % 100000 !== 0
     ) {
       throw new Error(
         "مبلغ شرط باید حداقل ۱۰۰٬۰۰۰ ریال و مضربی از آن باشد."
       );
     }
 
-    const amountCoins = amountRial / RIAL_PER_COIN;
-
     await api("/api/bet", "POST", {
-      amount: amountCoins
+      amount: amountRial
     });
 
     showMessage("betMessage", "شرط با موفقیت ثبت شد");
