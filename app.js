@@ -1,174 +1,317 @@
+
 const $ = id => document.getElementById(id);
 
 let loggedIn = false;
+let currentUser = null;
 let latestGame = null;
+let refreshBusy = false;
 
 async function api(url, method = "GET", data) {
   const response = await fetch(url, {
     method,
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
-    body: data ? JSON.stringify(data) : undefined
+    body: data !== undefined ? JSON.stringify(data) : undefined
   });
 
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || "خطا در ارتباط با سرور");
+
+  if (!response.ok) {
+    throw new Error(result.error || "خطا در ارتباط با سرور");
+  }
+
   return result;
 }
 
 function showMessage(id, message) {
-  $(id).textContent = message;
+  const element = $(id);
+  if (element) element.textContent = message;
+}
+
+function rial(value) {
+  return Number(value || 0).toLocaleString("fa-IR") + " ریال";
 }
 
 function setLoggedIn(user) {
   loggedIn = !!user;
-  $("authPanel").classList.toggle("hidden", loggedIn);
-  $("gamePanel").classList.toggle("hidden", !loggedIn);
-  $("logoutBtn").classList.toggle("hidden", !loggedIn);
+  currentUser = user || null;
 
-  if (user) {
-    $("balance").textContent = user.coins.toLocaleString("fa-IR") + " سکه";
+  $("authPanel")?.classList.toggle("hidden", loggedIn);
+  $("gamePanel")?.classList.toggle("hidden", !loggedIn);
+  $("logoutBtn")?.classList.toggle("hidden", !loggedIn);
+
+  updateBalance();
+}
+
+function updateBalance(balance) {
+  if (balance !== undefined && currentUser) {
+    currentUser.balance = Number(balance);
+    currentUser.coins = Number(balance);
+  }
+
+  const value = currentUser
+    ? currentUser.balance ?? currentUser.coins ?? 0
+    : 0;
+
+  if ($("balance")) {
+    $("balance").textContent = rial(value);
+  }
+}
+
+function updateRocket(multiplier) {
+  const rocket = document.querySelector(".rocket");
+  if (!rocket) return;
+
+  const position = Math.min(
+    90,
+    Math.max(8, 8 + (Number(multiplier) - 1) * 8)
+  );
+
+  rocket.style.left = position + "%";
+}
+
+function renderHistory(history) {
+  const container = $("history");
+  if (!container) return;
+
+  container.replaceChildren();
+
+  for (const item of history || []) {
+    const span = document.createElement("span");
+    span.textContent =
+      Number(item.multiplier ?? item.crashAt ?? 1).toFixed(2) + "x";
+
+    container.appendChild(span);
+  }
+}
+
+function updateBetInterface(data) {
+  const bet = data.myBet;
+  const phase = data.phase;
+
+  const betButton = $("betBtn");
+  const cashoutButton = $("cashoutBtn");
+
+  if (betButton) {
+    betButton.disabled =
+      !loggedIn || phase !== "waiting" || !!bet;
+  }
+
+  if (cashoutButton) {
+    cashoutButton.disabled =
+      !loggedIn ||
+      phase !== "running" ||
+      !bet ||
+      bet.cashedOut ||
+      bet.status !== "active";
+  }
+
+  if (!bet) {
+    if (phase === "waiting") {
+      showMessage("betMessage", "آماده ثبت شرط هستید.");
+    } else if (phase === "running") {
+      showMessage("betMessage", "دور در حال اجراست.");
+    } else {
+      showMessage("betMessage", "دور به پایان رسید.");
+    }
+    return;
+  }
+
+  if (bet.cashedOut || bet.status === "cashed_out") {
+    showMessage(
+      "betMessage",
+      "برداشت انجام شد؛ ضریب: " +
+      Number(bet.cashoutMultiplier).toFixed(2) + "x"
+    );
+  } else if (phase === "crashed") {
+    showMessage(
+      "betMessage",
+      "این شرط با سقوط دور از دست رفت."
+    );
   } else {
-    $("balance").textContent = "۰ سکه";
+    showMessage(
+      "betMessage",
+      "شرط فعال: " + rial(bet.amount)
+    );
   }
 }
 
 async function refresh() {
+  if (refreshBusy) return;
+  refreshBusy = true;
+
   try {
     const data = await api("/api/game");
     latestGame = data;
 
-    if (data.user) {
-      setLoggedIn(data.user);
-    } else {
-      setLoggedIn(null);
+    if (data.balance !== null && data.balance !== undefined) {
+      if (currentUser) {
+        updateBalance(data.balance);
+      }
     }
 
-    $("multiplier").textContent =
-      Number(data.multiplier).toFixed(2) + "x";
+    const multiplier = Number(data.multiplier || 1);
 
-    const status = {
+    if ($("multiplier")) {
+      $("multiplier").textContent = multiplier.toFixed(2) + "x";
+    }
+
+    const statuses = {
       waiting: "در انتظار شروع دور بعدی...",
       running: "ضریب در حال افزایش است!",
       crashed: "سقوط کرد!"
     };
 
-    $("gameStatus").textContent = status[data.phase] || "";
-    if (data.scheduledCrash) {
-      $("plannedCrashNotice").textContent = `اطلاعیه عمومی: دور ${data.scheduledCrash.roundId} از قبل برای سقوط روی ضریب ${Number(data.scheduledCrash.crashAt).toFixed(2)}x برنامه‌ریزی شده است.`;
-    } else {
+    if ($("gameStatus")) {
+      $("gameStatus").textContent =
+        statuses[data.phase] || "";
+    }
+
+    // اطلاعیه ضریب برنامه‌ریزی‌شده حذف شده است؛
+    // نتیجه دور نباید قبل از پایان افشا شود.
+    if ($("plannedCrashNotice")) {
       $("plannedCrashNotice").textContent = "";
     }
 
-    const rocketPosition = Math.min(
-      90,
-      Math.max(8, 8 + (Number(data.multiplier) - 1) * 8)
-    );
-    document.querySelector(".rocket").style.left = rocketPosition + "%";
+    updateRocket(multiplier);
+    updateBetInterface(data);
+    renderHistory(data.history);
 
-    const bet = data.myBet;
-    $("betBtn").disabled =
-      !loggedIn || data.phase !== "waiting" || !!bet;
-
-    $("cashoutBtn").disabled =
-      !loggedIn || data.phase !== "running" ||
-      !bet || bet.cashedOut;
-
-    if (bet) {
-      if (bet.cashedOut) {
-        showMessage(
-          "betMessage",
-          "برداشت انجام شد؛ ضریب: " + bet.cashoutMultiplier + "x"
-        );
-      } else if (data.phase === "crashed") {
-        showMessage("betMessage", "این شرط با سقوط دور از دست رفت.");
-      } else {
-        showMessage("betMessage", "شرط فعال: " + bet.amount + " سکه");
-      }
-    }
-
-    $("history").replaceChildren();
-    for (const item of data.history) {
-      const span = document.createElement("span");
-      span.textContent = Number(item.crashAt).toFixed(2) + "x";
-      $("history").appendChild(span);
-    }
   } catch (error) {
     showMessage("betMessage", error.message);
+  } finally {
+    refreshBusy = false;
   }
 }
 
-$("loginBtn").addEventListener("click", async () => {
+// ورود کاربر
+$("loginBtn")?.addEventListener("click", async () => {
   try {
     const result = await api("/api/login", "POST", {
-      username: $("username").value,
-      password: $("password").value
+      username: $("username")?.value,
+      password: $("password")?.value
     });
+
     setLoggedIn(result.user);
-    showMessage("authMessage", "");
-    refresh();
+    showMessage("authMessage", "ورود موفق بود.");
+    await refresh();
+
   } catch (error) {
     showMessage("authMessage", error.message);
   }
 });
 
-$("registerBtn").addEventListener("click", async () => {
+// ثبت‌نام
+$("registerBtn")?.addEventListener("click", async () => {
   try {
     const result = await api("/api/register", "POST", {
-      username: $("username").value,
-      password: $("password").value
+      username: $("username")?.value,
+      password: $("password")?.value
     });
+
     setLoggedIn(result.user);
-    showMessage("authMessage", "حساب ساخته شد!");
-    refresh();
+    showMessage("authMessage", "حساب با موفقیت ساخته شد.");
+    await refresh();
+
   } catch (error) {
     showMessage("authMessage", error.message);
   }
 });
 
-$("logoutBtn").addEventListener("click", async () => {
+// خروج
+$("logoutBtn")?.addEventListener("click", async () => {
   try {
     await api("/api/logout", "POST");
+
     setLoggedIn(null);
-    showMessage("authMessage", "از حساب خارج شدی");
+    showMessage("authMessage", "از حساب خارج شدید.");
+    showMessage("betMessage", "");
+
   } catch (error) {
     showMessage("betMessage", error.message);
   }
 });
 
-$("betBtn").addEventListener("click", async () => {
+// ثبت شرط
+$("betBtn")?.addEventListener("click", async () => {
   try {
-    const amount = Number($("betAmount").value);
-    await api("/api/bet", "POST", { amount });
-    showMessage("betMessage", "شرط با موفقیت ثبت شد");
-    refresh();
+    const amount = Number($("betAmount")?.value);
+
+    if (!Number.isSafeInteger(amount) || amount < 100000) {
+      throw new Error("حداقل مبلغ شرط ۱۰۰٬۰۰۰ ریال است.");
+    }
+
+    const autoInput = $("autoCashout");
+    const autoCashout = autoInput
+      ? Number(autoInput.value)
+      : null;
+
+    const payload = { amount };
+
+    if (
+      Number.isFinite(autoCashout) &&
+      autoCashout >= 1.01
+    ) {
+      payload.autoCashout = autoCashout;
+    }
+
+    await api("/api/bet", "POST", payload);
+
+    showMessage("betMessage", "شرط با موفقیت ثبت شد.");
+    await refresh();
+
   } catch (error) {
     showMessage("betMessage", error.message);
   }
 });
 
-$("cashoutBtn").addEventListener("click", async () => {
+// برداشت
+$("cashoutBtn")?.addEventListener("click", async () => {
   try {
     const result = await api("/api/cashout", "POST");
+
     showMessage(
       "betMessage",
-      "برداشت موفق! " + result.reward + " سکه دریافت کردی."
+      "برداشت موفق! " + rial(result.payout) + " دریافت کردید."
     );
-    refresh();
+
+    updateBalance(result.balance);
+    await refresh();
+
   } catch (error) {
     showMessage("betMessage", error.message);
   }
 });
 
+// بررسی ورود و بازیابی حساب
 async function init() {
   try {
     const result = await api("/api/me");
-    setLoggedIn(result.user);
+
+    if (result.loggedIn && result.user) {
+      setLoggedIn(result.user);
+    } else {
+      setLoggedIn(null);
+    }
+
   } catch {
     setLoggedIn(null);
   }
 
-  refresh();
-  setInterval(refresh, 300);
+  await refresh();
+
+  setInterval(refresh, 500);
+
+  // به‌روزرسانی وضعیت آنلاین کاربر
+  setInterval(async () => {
+    if (!loggedIn) return;
+
+    try {
+      await api("/api/heartbeat", "POST");
+    } catch (error) {
+      console.error("Heartbeat error:", error);
+    }
+  }, 20000);
 }
 
 init();
