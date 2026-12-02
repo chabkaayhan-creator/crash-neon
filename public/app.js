@@ -1,11 +1,17 @@
 
 const $ = id => document.getElementById(id);
 
+const RIAL_PER_COIN = 100000;
+
 let loggedIn = false;
 let latestGame = null;
 let lastPhase = null;
 
 const rocket = document.querySelector(".rocket");
+
+function rial(value) {
+  return (Number(value || 0) * RIAL_PER_COIN).toLocaleString("fa-IR") + " ریال";
+}
 
 async function api(url, method = "GET", data) {
   const response = await fetch(url, {
@@ -35,32 +41,28 @@ function setLoggedIn(user) {
   $("logoutBtn").classList.toggle("hidden", !loggedIn);
 
   $("balance").textContent = user
-    ? user.coins.toLocaleString("fa-IR") + " سکه"
-    : "۰ سکه";
+    ? rial(user.coins)
+    : "۰ ریال";
 }
 
 function updateRocket(data) {
   const multiplier = Number(data.multiplier) || 1;
 
-  // پیشرفت حرکت موشک
   const progress = Math.max(
     0,
     Math.min(1, (multiplier - 1) / 4)
   );
 
-  // حرکت افقی و قوسی
   const horizontal = 8 + progress * 82;
   const vertical = 15 + Math.sin(progress * Math.PI / 2) * 105;
 
   rocket.style.left = horizontal + "%";
   rocket.style.bottom = vertical + "px";
 
-  // افکت سقوط و انفجار
   if (data.phase === "crashed" && lastPhase !== "crashed") {
     rocket.classList.add("exploded");
   }
 
-  // آماده‌سازی موشک برای دور بعد
   if (data.phase === "waiting" && lastPhase !== "waiting") {
     rocket.classList.remove("exploded");
     rocket.style.left = "8%";
@@ -109,7 +111,8 @@ async function refresh() {
       if (bet.cashedOut) {
         showMessage(
           "betMessage",
-          "برداشت انجام شد؛ ضریب: " + bet.cashoutMultiplier + "x"
+          "برداشت انجام شد؛ ضریب: " +
+          bet.cashoutMultiplier + "x"
         );
       } else if (data.phase === "crashed") {
         showMessage(
@@ -119,7 +122,7 @@ async function refresh() {
       } else {
         showMessage(
           "betMessage",
-          "شرط فعال: " + bet.amount + " سکه"
+          "شرط فعال: " + rial(bet.amount)
         );
       }
     }
@@ -189,12 +192,26 @@ $("logoutBtn").addEventListener("click", async () => {
   }
 });
 
-// ثبت شرط
+// ثبت شرط با مبلغ ریالی
 $("betBtn").addEventListener("click", async () => {
   try {
-    const amount = Number($("betAmount").value);
+    const amountRial = Number($("betAmount").value);
 
-    await api("/api/bet", "POST", { amount });
+    if (
+      !Number.isSafeInteger(amountRial) ||
+      amountRial < RIAL_PER_COIN ||
+      amountRial % RIAL_PER_COIN !== 0
+    ) {
+      throw new Error(
+        "مبلغ شرط باید حداقل ۱۰۰٬۰۰۰ ریال و مضربی از آن باشد."
+      );
+    }
+
+    const amountCoins = amountRial / RIAL_PER_COIN;
+
+    await api("/api/bet", "POST", {
+      amount: amountCoins
+    });
 
     showMessage("betMessage", "شرط با موفقیت ثبت شد");
     refresh();
@@ -210,7 +227,7 @@ $("cashoutBtn").addEventListener("click", async () => {
 
     showMessage(
       "betMessage",
-      "برداشت موفق! " + result.reward + " سکه دریافت کردی."
+      "برداشت موفق! " + rial(result.reward) + " دریافت کردی."
     );
 
     refresh();
