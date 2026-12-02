@@ -7,7 +7,7 @@
   color-scheme: dark;
   --red: #ff263f;
   --red-light: #ff5265;
-  --background: #09090d;
+  --background: #08080d;
   --panel: #14141b;
   --border: #292933;
 }
@@ -20,7 +20,7 @@ body {
   margin: 0;
   min-height: 100vh;
   background:
-    radial-gradient(ellipse at 50% -15%, #30101a 0%, transparent 48%),
+    radial-gradient(ellipse at 50% -15%, #48101f 0%, transparent 52%),
     var(--background);
   color: #f5f5f5;
   font-family: Tahoma, Arial, sans-serif;
@@ -37,8 +37,8 @@ button, input {
   gap: 12px;
   padding: 18px 6%;
   background: #111116;
-  border-bottom: 1px solid #29202a;
-  box-shadow: 0 5px 25px #0005;
+  border-bottom: 1px solid #49202c;
+  box-shadow: 0 5px 30px #0008;
 }
 
 .logo {
@@ -49,7 +49,7 @@ button, input {
 
 .logo span {
   color: var(--red);
-  text-shadow: 0 0 12px var(--red);
+  text-shadow: 0 0 12px var(--red), 0 0 28px #ff263f88;
 }
 
 .container {
@@ -58,18 +58,18 @@ button, input {
 }
 
 .panel {
-  background: linear-gradient(145deg, #181820, #111117);
+  background: linear-gradient(145deg, #1b1b24, #101016);
   border: 1px solid var(--border);
-  border-radius: 15px;
+  border-radius: 17px;
   padding: 22px;
   margin-bottom: 20px;
-  box-shadow: 0 8px 30px #0005;
-  transition: border-color .25s ease, box-shadow .25s ease;
+  box-shadow: 0 10px 35px #0007;
+  transition: border-color .3s, box-shadow .3s;
 }
 
 .panel:hover {
-  border-color: #49303a;
-  box-shadow: 0 10px 32px #0007;
+  border-color: #71303e;
+  box-shadow: 0 10px 35px #ff263f12;
 }
 
 .auth {
@@ -86,36 +86,36 @@ input {
   width: 100%;
   margin: 12px 0;
   padding: 14px;
-  border-radius: 9px;
+  border-radius: 10px;
   border: 1px solid #393943;
   outline: none;
   background: #09090e;
   color: white;
   font-size: 15px;
-  transition: border-color .2s ease, box-shadow .2s ease;
+  transition: border-color .2s, box-shadow .2s;
 }
 
 input:focus {
   border-color: var(--red);
-  box-shadow: 0 0 0 3px #ff263f20;
+  box-shadow: 0 0 0 3px #ff263f25, 0 0 15px #ff263f22;
 }
 
 button, .small {
   border: 0;
-  border-radius: 9px;
+  border-radius: 10px;
   padding: 13px 18px;
-  background: var(--red);
+  background: linear-gradient(135deg, #ff263f, #c90029);
   color: white;
   font-weight: bold;
   cursor: pointer;
   text-decoration: none;
   font-size: 14px;
-  transition: transform .18s ease, filter .18s ease, box-shadow .18s ease;
+  transition: transform .18s, filter .18s, box-shadow .18s;
 }
 
 button:hover:not(:disabled), .small:hover {
-  filter: brightness(1.15);
-  box-shadow: 0 0 18px #ff263f55;
+  filter: brightness(1.2);
+  box-shadow: 0 0 22px #ff263f77;
   transform: translateY(-2px);
 }
 
@@ -133,11 +133,11 @@ button:disabled {
 }
 
 .cashout {
-  background: #00a875;
+  background: linear-gradient(135deg, #00c98b, #00845e);
 }
 
 .cashout:hover:not(:disabled) {
-  box-shadow: 0 0 18px #00a87566;
+  box-shadow: 0 0 22px #00c98b66;
 }
 
 .buttons {
@@ -157,33 +157,35 @@ button:disabled {
   direction: rtl;
 }
 
-/* بازی */
+/* محیط بازی */
 
 .game {
   text-align: center;
   overflow: hidden;
   background:
-    radial-gradient(ellipse at center, #3c0d19 0%, #14141b 65%);
+    radial-gradient(ellipse at 50% 80%, #521020 0%, #19121d 45%, #101016 85%);
+  border-color: #572331;
 }
 
 .game-title {
   color: #ff5265;
   letter-spacing: 4px;
   font-weight: bold;
+  text-shadow: 0 0 14px #ff263f77;
 }
 
 #multiplier {
   font-size: clamp(48px, 12vw, 90px);
   font-weight: 900;
   color: #ff334d;
-  text-shadow: 0 0 12px #ff263f88, 0 0 30px #ff263f44;
+  text-shadow: 0 0 12px #ff263f99, 0 0 35px #ff263f66;
   margin: 25px 0 10px;
   direction: ltr;
   font-variant-numeric: tabular-nums;
 }
 
 #gameStatus {
-  color: #bbb;
+  color: #ddd;
   min-height: 24px;
 }
 
@@ -194,20 +196,40 @@ button:disabled {
   position: relative;
   margin-top: 25px;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: 14px;
   background:
-    radial-gradient(ellipse at bottom left, #35101b, #101016 70%);
-  border: 1px solid #35202a;
+    radial-gradient(ellipse at bottom left, #55101f, #17101a 65%, #0c0c12);
+  border: 1px solid #572331;
   contain: layout paint;
+  box-shadow: inset 0 0 30px #0009, 0 0 20px #ff263f15;
 }
 
 .track::before {
   content: "";
   position: absolute;
   inset: 0;
-  background-image: radial-gradient(#ffffff55 1px, transparent 1px);
+  background-image: radial-gradient(#ffffff77 1px, transparent 1px);
   background-size: 35px 35px;
-  opacity: .16;
+  opacity: .2;
+  animation: stars-drift 12s linear infinite;
+}
+
+.track::after {
+  content: "";
+  position: absolute;
+  width: 220px;
+  height: 220px;
+  left: -100px;
+  bottom: -160px;
+  border-radius: 50%;
+  background: #ff263f;
+  filter: blur(75px);
+  opacity: .17;
+}
+
+@keyframes stars-drift {
+  from { background-position: 0 0; }
+  to { background-position: 70px 70px; }
 }
 
 .track-line {
@@ -216,11 +238,11 @@ button:disabled {
   left: 0;
   right: 0;
   height: 2px;
-  background: #54202b;
-  box-shadow: 0 0 10px #ff263f66;
+  background: #792b3c;
+  box-shadow: 0 0 12px #ff263f99;
 }
 
-/* موشک گرافیکی */
+/* موشک حرفه‌ای */
 
 .rocket {
   position: absolute;
@@ -230,11 +252,10 @@ button:disabled {
   height: 80px;
   z-index: 2;
   transform-origin: center;
-  filter: drop-shadow(0 0 7px #ff263f) drop-shadow(0 0 15px #ff263f66);
-  transition:
-    left .35s cubic-bezier(.22, .61, .36, 1),
-    bottom .35s cubic-bezier(.22, .61, .36, 1),
-    filter .2s ease;
+  filter:
+    drop-shadow(0 0 7px #ff263f)
+    drop-shadow(0 0 16px #ff263f88);
+  transition: filter .25s ease;
   will-change: left, bottom, transform;
 }
 
@@ -252,30 +273,30 @@ button:disabled {
 
 .rocket-flame {
   transform-origin: 20px 40px;
-  animation: rocket-fire .13s ease-in-out infinite alternate;
+  animation: rocket-fire .11s ease-in-out infinite alternate;
 }
 
 @keyframes rocket-hover {
   0%, 100% {
-    transform: translateY(0) rotate(0deg);
+    transform: translateY(0) rotate(0);
   }
   50% {
-    transform: translateY(-2px) rotate(-1deg);
+    transform: translateY(-3px) rotate(-1deg);
   }
 }
 
 @keyframes rocket-fire {
   from {
-    transform: scaleX(.75) scaleY(.85);
+    transform: scaleX(.7) scaleY(.8);
     opacity: .8;
   }
   to {
-    transform: scaleX(1.25) scaleY(1.15);
+    transform: scaleX(1.35) scaleY(1.2);
     opacity: 1;
   }
 }
 
-/* رد نور و انفجار */
+/* افکت انفجار */
 
 .rocket.exploded {
   animation: rocket-explosion .7s ease-out forwards;
@@ -288,13 +309,19 @@ button:disabled {
 .rocket.exploded::before {
   content: "";
   position: absolute;
-  width: 95px;
-  height: 95px;
-  left: 0;
-  top: -8px;
+  width: 110px;
+  height: 110px;
+  left: -5px;
+  top: -15px;
   border-radius: 50%;
-  background: radial-gradient(circle, #fff 0%, #ffb52e 18%, #ff263f 42%, transparent 72%);
-  filter: blur(5px);
+  background:
+    radial-gradient(circle,
+      #fff 0%,
+      #ffe28a 12%,
+      #ff9d22 28%,
+      #ff263f 48%,
+      transparent 72%);
+  filter: blur(6px);
   animation: blast-glow .7s ease-out forwards;
 }
 
@@ -305,15 +332,15 @@ button:disabled {
 @keyframes rocket-explosion {
   0% {
     opacity: 1;
-    transform: scale(1) rotate(0);
+    transform: scale(1);
   }
   25% {
     opacity: 1;
-    transform: scale(1.35) rotate(12deg);
+    transform: scale(1.4) rotate(12deg);
   }
   100% {
     opacity: 0;
-    transform: scale(.15) rotate(75deg);
+    transform: scale(.1) rotate(75deg);
   }
 }
 
@@ -343,7 +370,7 @@ button:disabled {
   }
   100% {
     opacity: 0;
-    transform: scale(2.4);
+    transform: scale(2.5);
   }
 }
 
@@ -357,15 +384,16 @@ button:disabled {
 
 .history span {
   background: #25252e;
-  border: 1px solid #38303c;
-  border-radius: 7px;
+  border: 1px solid #49303a;
+  border-radius: 8px;
   padding: 8px 12px;
   direction: ltr;
-  transition: background .2s ease;
+  transition: background .2s, box-shadow .2s;
 }
 
 .history span:hover {
-  background: #3a202b;
+  background: #49202c;
+  box-shadow: 0 0 12px #ff263f33;
 }
 
 /* فهرست‌ها */
