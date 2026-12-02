@@ -52,16 +52,19 @@ function setButtonBusy(id, busy, busyText = "در حال انجام...") {
   if (!button) return;
 
   if (busy) {
-    button.dataset.oldText = button.textContent;
+    if (!button.dataset.oldText) {
+      button.dataset.oldText = button.textContent;
+    }
     button.textContent = busyText;
     button.disabled = true;
   } else {
     button.textContent = button.dataset.oldText || button.textContent;
     button.disabled = false;
+    delete button.dataset.oldText;
   }
 }
 
-/* ابزارهای پیشرفته */
+/* ابزارهای گزارش‌گیری */
 
 function setupAdvancedTools() {
   if ($("advancedAdminTools")) return;
@@ -71,110 +74,26 @@ function setupAdvancedTools() {
 
   const tools = document.createElement("section");
   tools.id = "advancedAdminTools";
+  tools.className = "panel";
 
   tools.innerHTML = `
-    <h2>آمار و ابزارهای مدیریت</h2>
+    <h3>ابزارهای مدیریت</h3>
 
-    <div id="adminStats" class="admin-stats"></div>
-
-    <div class="admin-tools">
+    <div class="buttons">
       <button id="refreshAdminBtn" type="button">
-        🔄 به‌روزرسانی اطلاعات
+        به‌روزرسانی اطلاعات
       </button>
 
-      <button id="exportLedgerBtn" type="button">
-        📥 دانلود گزارش تراکنش‌ها
+      <button id="exportLedgerBtn" type="button" class="secondary">
+        دانلود گزارش تراکنش‌ها
       </button>
 
-      <button id="exportUsersBtn" type="button">
-        👥 دانلود فهرست کاربران
+      <button id="exportUsersBtn" type="button" class="secondary">
+        دانلود فهرست کاربران
       </button>
     </div>
 
-    <p id="adminToolsMessage" role="status"></p>
-
-    <style>
-      #advancedAdminTools {
-        margin: 20px 0;
-        padding: 18px;
-        border: 1px solid #642020;
-        border-radius: 14px;
-        background: #160909;
-        color: white;
-      }
-
-      #advancedAdminTools h2 {
-        color: #ff4545;
-        margin-top: 0;
-      }
-
-      .admin-stats {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
-        gap: 12px;
-        margin: 15px 0;
-      }
-
-      .admin-stat {
-        background: #260d0d;
-        border: 1px solid #713030;
-        border-radius: 10px;
-        padding: 14px;
-        overflow-wrap: anywhere;
-      }
-
-      .admin-stat small {
-        display: block;
-        color: #bbb;
-        margin-bottom: 8px;
-      }
-
-      .admin-stat strong {
-        color: #ff6565;
-        font-size: 17px;
-      }
-
-      .admin-tools {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 10px;
-      }
-
-      .admin-tools button {
-        cursor: pointer;
-        padding: 11px 16px;
-        border: 0;
-        border-radius: 8px;
-        background: #b91c1c;
-        color: white;
-        font-weight: bold;
-      }
-
-      .admin-tools button:hover {
-        background: #ef3030;
-      }
-
-      .admin-tools button:disabled {
-        opacity: .5;
-        cursor: wait;
-      }
-
-      #ledgerSearch {
-        width: 100%;
-        box-sizing: border-box;
-        padding: 11px;
-        margin: 10px 0;
-        border-radius: 8px;
-        border: 1px solid #713030;
-        background: #170909;
-        color: white;
-      }
-
-      #adminToolsMessage {
-        color: #ddd;
-        min-height: 20px;
-      }
-    </style>
+    <p id="adminToolsMessage" class="message" aria-live="polite"></p>
   `;
 
   panel.prepend(tools);
@@ -185,7 +104,7 @@ function setupAdvancedTools() {
     const search = document.createElement("input");
     search.id = "ledgerSearch";
     search.type = "search";
-    search.placeholder = "جست‌وجوی تراکنش بر اساس نام، مبلغ یا توضیحات...";
+    search.placeholder = "جست‌وجوی تراکنش...";
 
     ledger.parentElement.insertBefore(search, ledger);
 
@@ -211,40 +130,28 @@ function setupAdvancedTools() {
 /* آمار کلی */
 
 function renderStats() {
-  if (!adminData || !$("adminStats")) return;
+  if (!adminData) return;
 
-  const users = adminData.users || [];
-  const ledger = adminData.ledger || [];
-  const rounds = adminData.rounds || [];
+  const stats = adminData.stats || {};
 
-  const totalBalance = users.reduce(
-    (sum, user) => sum + Number(user.coins || 0),
-    0
-  );
+  if ($("statUsers")) {
+    $("statUsers").textContent =
+      Number(stats.users || 0).toLocaleString("fa-IR");
+  }
 
-  const positiveTransactions = ledger
-    .filter(item => Number(item.amount) > 0)
-    .reduce((sum, item) => sum + Number(item.amount), 0);
+  if ($("statBalance")) {
+    $("statBalance").textContent = rial(stats.totalBalance);
+  }
 
-  const negativeTransactions = ledger
-    .filter(item => Number(item.amount) < 0)
-    .reduce((sum, item) => sum + Math.abs(Number(item.amount)), 0);
+  if ($("statRounds")) {
+    $("statRounds").textContent =
+      Number(stats.rounds || 0).toLocaleString("fa-IR");
+  }
 
-  const stats = [
-    ["تعداد کاربران", users.length],
-    ["مجموع موجودی کاربران", rial(totalBalance)],
-    ["تعداد تراکنش‌ها", ledger.length],
-    ["تعداد دورهای ثبت‌شده", rounds.length],
-    ["مجموع افزایش موجودی", rial(positiveTransactions)],
-    ["مجموع کاهش موجودی", rial(negativeTransactions)]
-  ];
-
-  $("adminStats").innerHTML = stats.map(([label, value]) => `
-    <div class="admin-stat">
-      <small>${escapeHTML(label)}</small>
-      <strong>${escapeHTML(value)}</strong>
-    </div>
-  `).join("");
+  if ($("statOnline")) {
+    $("statOnline").textContent =
+      Number(stats.online || 0).toLocaleString("fa-IR");
+  }
 }
 
 /* خروجی CSV */
@@ -252,7 +159,6 @@ function renderStats() {
 function csvCell(value) {
   let text = String(value ?? "");
 
-  // جلوگیری از اجرای فرمول‌های خطرناک در نرم‌افزارهای صفحه‌گسترده
   if (/^[\s]*[=+\-@]/.test(text)) {
     text = "'" + text;
   }
@@ -291,15 +197,19 @@ function exportLedger() {
   }
 
   const rows = [
-    ["نام کاربر", "مبلغ به ریال", "توضیحات", "تاریخ"]
+    ["شناسه", "نام کاربر", "نوع تراکنش", "مبلغ ریال",
+      "موجودی پس از تراکنش", "توضیحات", "تاریخ"]
   ];
 
   ledger.forEach(item => {
     rows.push([
+      item.id,
       item.username,
+      item.type,
       item.amount,
-      item.reason,
-      formatDate(item.time)
+      item.balance_after,
+      item.note,
+      formatDate(item.created_at)
     ]);
   });
 
@@ -316,13 +226,15 @@ function exportUsers() {
   }
 
   const rows = [
-    ["نام کاربری", "موجودی به ریال"]
+    ["شناسه", "نام کاربری", "موجودی ریال", "تاریخ ثبت‌نام"]
   ];
 
   users.forEach(user => {
     rows.push([
+      user.id,
       user.username,
-      user.coins
+      user.balance,
+      formatDate(user.created_at)
     ]);
   });
 
@@ -333,13 +245,8 @@ function exportUsers() {
 /* نمایش پنل */
 
 function showPanel() {
-  if ($("adminLogin")) {
-    $("adminLogin").classList.add("hidden");
-  }
-
-  if ($("adminPanel")) {
-    $("adminPanel").classList.remove("hidden");
-  }
+  $("adminLogin")?.classList.add("hidden");
+  $("adminPanel")?.classList.remove("hidden");
 }
 
 /* کاربران */
@@ -358,11 +265,13 @@ function renderUsers() {
   $("usersList").innerHTML = users.map(user => `
     <div class="user-item">
       <span>${escapeHTML(user.username)}</span>
-      <span>${escapeHTML(rial(user.coins))}</span>
+      <span>${escapeHTML(rial(user.balance))}</span>
+
       <button
         class="small choose-user"
         type="button"
-        data-user="${escapeHTML(user.username)}">
+        data-user-id="${escapeHTML(user.id)}"
+        data-username="${escapeHTML(user.username)}">
         انتخاب
       </button>
     </div>
@@ -371,9 +280,11 @@ function renderUsers() {
 
 $("usersList")?.addEventListener("click", event => {
   const button = event.target.closest(".choose-user");
-  if (!button || !$("coinUsername")) return;
+  if (!button) return;
 
-  $("coinUsername").value = button.dataset.user || "";
+  if ($("coinUsername")) {
+    $("coinUsername").value = button.dataset.username || "";
+  }
 });
 
 /* تراکنش‌ها */
@@ -386,9 +297,11 @@ function renderLedger() {
   const filtered = ledger.filter(item => {
     const searchable = [
       item.username,
-      item.reason,
+      item.type,
+      item.note,
       item.amount,
-      formatDate(item.time)
+      item.balance_after,
+      formatDate(item.created_at)
     ].join(" ").toLowerCase();
 
     return searchable.includes(ledgerSearch);
@@ -399,13 +312,16 @@ function renderLedger() {
 
     return `
       <div class="ledger-item">
-        <span>${escapeHTML(item.username)}</span>
+        <span>${escapeHTML(item.username || "نامشخص")}</span>
+
         <span>
           ${amount > 0 ? "+" : ""}
           ${escapeHTML(rial(amount))}
         </span>
-        <span>${escapeHTML(item.reason)}</span>
-        <small>${escapeHTML(formatDate(item.time))}</small>
+
+        <span>${escapeHTML(item.note || item.type)}</span>
+
+        <small>${escapeHTML(formatDate(item.created_at))}</small>
       </div>
     `;
   }).join("") || "<p>تراکنشی پیدا نشد.</p>";
@@ -417,47 +333,23 @@ function renderRounds() {
   if (!$("rounds")) return;
 
   $("rounds").innerHTML = (adminData?.rounds || []).map(round => {
-    const multiplier = Number(round.crashAt);
+    const multiplier = Number(round.crash_point);
 
     return `
       <div class="round-item">
-        <span>دور ${escapeHTML(round.roundId)}</span>
+        <span>دور ${escapeHTML(round.id)}</span>
+
         <strong>
-          ${Number.isFinite(multiplier) ? multiplier.toFixed(2) : "—"}x
+          ${Number.isFinite(multiplier)
+            ? multiplier.toFixed(2) + "x"
+            : "—"}
         </strong>
-        <small>${escapeHTML(formatDate(round.time))}</small>
+
+        <small>${escapeHTML(round.status)}</small>
+        <small>${escapeHTML(formatDate(round.created_at))}</small>
       </div>
     `;
   }).join("") || "<p>هنوز دوری ثبت نشده است.</p>";
-}
-
-/* برنامه دور */
-
-function renderScheduledCrash() {
-  const planned = adminData?.scheduledCrash;
-
-  if (planned) {
-    message(
-      "scheduledCrashMessage",
-      `برنامه ثبت‌شده: دور ${planned.roundId} با ضریب ${planned.crashAt}x`
-    );
-
-    if ($("targetRound")) {
-      $("targetRound").value = planned.roundId;
-    }
-
-    if ($("targetCrash")) {
-      $("targetCrash").value = planned.crashAt;
-    }
-  } else {
-    message(
-      "scheduledCrashMessage",
-      "هیچ نتیجه‌ای برنامه‌ریزی نشده است."
-    );
-
-    if ($("targetRound")) $("targetRound").value = "";
-    if ($("targetCrash")) $("targetCrash").value = "";
-  }
 }
 
 /* دریافت اطلاعات */
@@ -482,7 +374,6 @@ async function loadData() {
     renderUsers();
     renderLedger();
     renderRounds();
-    renderScheduledCrash();
   } finally {
     loading = false;
   }
@@ -511,7 +402,7 @@ $("adminLoginBtn")?.addEventListener("click", async () => {
   }
 });
 
-/* ورود با کلید Enter */
+/* ورود با Enter */
 
 ["adminUsername", "adminPassword"].forEach(id => {
   $(id)?.addEventListener("keydown", event => {
@@ -525,32 +416,39 @@ $("adminLoginBtn")?.addEventListener("click", async () => {
 
 $("searchUser")?.addEventListener("input", renderUsers);
 
-/* تغییر موجودی */
+/* تغییر موجودی ریالی */
 
 $("changeCoinsBtn")?.addEventListener("click", async () => {
   setButtonBusy("changeCoinsBtn", true, "در حال ثبت...");
 
   try {
-    const amount = Number($("coinAmount")?.value);
-
-    if (!Number.isSafeInteger(amount) || amount === 0) {
-      throw new Error("مبلغ ریالی معتبر وارد کن.");
-    }
-
     const username = $("coinUsername")?.value.trim();
+    const amount = Number($("coinAmount")?.value);
 
     if (!username) {
       throw new Error("نام کاربری را وارد کن.");
     }
 
+    if (!Number.isSafeInteger(amount) || amount === 0) {
+      throw new Error("مبلغ ریالی معتبر وارد کن.");
+    }
+
+    const user = (adminData?.users || []).find(
+      item => item.username.toLowerCase() === username.toLowerCase()
+    );
+
+    if (!user) {
+      throw new Error("کاربر را ابتدا از فهرست انتخاب کن.");
+    }
+
     const result = await adminApi("/api/admin/coins", "POST", {
-      username,
+      userId: Number(user.id),
       amount
     });
 
     message(
       "coinMessage",
-      "موجودی جدید: " + rial(result.user.coins)
+      "موجودی جدید: " + rial(result.balance)
     );
 
     $("coinAmount").value = "";
@@ -575,80 +473,23 @@ $("saveSettingsBtn")?.addEventListener("click", async () => {
       !Number.isFinite(minCrash) ||
       !Number.isFinite(maxCrash) ||
       minCrash < 1.01 ||
-      maxCrash < minCrash
+      maxCrash <= minCrash ||
+      maxCrash > 1000
     ) {
       throw new Error("محدوده ضرایب معتبر نیست.");
     }
 
-    const result = await adminApi("/api/admin/settings", "POST", {
+    await adminApi("/api/admin/settings", "POST", {
       minCrash,
       maxCrash
     });
 
-    message(
-      "settingsMessage",
-      "تنظیمات ذخیره شد: " +
-      result.settings.minCrash + " تا " +
-      result.settings.maxCrash
-    );
-
+    message("settingsMessage", "تنظیمات با موفقیت ذخیره شد.");
     await loadData();
   } catch (error) {
     message("settingsMessage", error.message);
   } finally {
     setButtonBusy("saveSettingsBtn", false);
-  }
-});
-
-/* ثبت برنامه دور */
-
-$("saveScheduledCrashBtn")?.addEventListener("click", async () => {
-  setButtonBusy("saveScheduledCrashBtn", true, "در حال ثبت...");
-
-  try {
-    const roundId = Number($("targetRound")?.value);
-    const crashAt = Number($("targetCrash")?.value);
-
-    if (!Number.isInteger(roundId) || roundId < 1) {
-      throw new Error("شماره دور معتبر نیست.");
-    }
-
-    if (
-      !Number.isFinite(crashAt) ||
-      crashAt < 1.01 ||
-      crashAt > 1000
-    ) {
-      throw new Error("ضریب باید بین 1.01 و 1000 باشد.");
-    }
-
-    await adminApi("/api/admin/schedule-crash", "POST", {
-      roundId,
-      crashAt
-    });
-
-    await loadData();
-    message("scheduledCrashMessage", "برنامه ثبت شد.");
-  } catch (error) {
-    message("scheduledCrashMessage", error.message);
-  } finally {
-    setButtonBusy("saveScheduledCrashBtn", false);
-  }
-});
-
-/* لغو برنامه دور */
-
-$("clearScheduledCrashBtn")?.addEventListener("click", async () => {
-  setButtonBusy("clearScheduledCrashBtn", true, "در حال لغو...");
-
-  try {
-    await adminApi("/api/admin/clear-scheduled-crash", "POST");
-
-    await loadData();
-    message("scheduledCrashMessage", "برنامه لغو شد.");
-  } catch (error) {
-    message("scheduledCrashMessage", error.message);
-  } finally {
-    setButtonBusy("clearScheduledCrashBtn", false);
   }
 });
 
@@ -666,15 +507,17 @@ $("adminLogoutBtn")?.addEventListener("click", async () => {
   }
 });
 
-/* بررسی نشست قبلی مدیر */
+/* بررسی نشست مدیر */
 
 async function initAdmin() {
   try {
-    await loadData();
+    await adminApi("/api/admin/me");
     showPanel();
     setupAdvancedTools();
+    await loadData();
   } catch {
-    // اگر مدیر وارد نشده باشد، صفحه ورود نمایش داده می‌شود.
+    $("adminLogin")?.classList.remove("hidden");
+    $("adminPanel")?.classList.add("hidden");
   }
 }
 
