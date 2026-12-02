@@ -9,6 +9,10 @@ let refreshing = false;
 let refreshTimer = null;
 let onlineTimer = null;
 
+const VISIBLE_REFRESH_MS = 500;
+const HIDDEN_REFRESH_MS = 2000;
+const ONLINE_REFRESH_MS = 10000;
+
 const rocket = document.querySelector(".rocket");
 const track = document.querySelector(".track");
 
@@ -31,7 +35,7 @@ function rial(value) {
   return Number(value || 0).toLocaleString("fa-IR") + " ریال";
 }
 
-/* سیستم صدای سینمایی CRASH NEON */
+/* سیستم صدای سینمایی */
 
 function enableSound() {
   const AudioContextClass =
@@ -299,20 +303,20 @@ async function refreshOnlineCount() {
         Number(result.count || 0).toLocaleString("fa-IR");
     }
   } catch (error) {
-    // خطای موقت شمارنده نباید بازی را متوقف کند.
+    // خطای شمارنده نباید بازی را متوقف کند.
   }
 }
 
 function startOnlineCounter() {
-  refreshOnlineCount();
-
   if (onlineTimer) {
     clearInterval(onlineTimer);
   }
 
+  refreshOnlineCount();
+
   onlineTimer = setInterval(() => {
     refreshOnlineCount();
-  }, 10000);
+  }, ONLINE_REFRESH_MS);
 }
 
 /* وضعیت ورود */
@@ -320,13 +324,18 @@ function startOnlineCounter() {
 function setLoggedIn(user) {
   loggedIn = !!user;
 
-  $("authPanel").classList.toggle("hidden", loggedIn);
-  $("gamePanel").classList.toggle("hidden", !loggedIn);
-  $("logoutBtn").classList.toggle("hidden", !loggedIn);
+  const authPanel = $("authPanel");
+  const gamePanel = $("gamePanel");
+  const logoutBtn = $("logoutBtn");
+  const balance = $("balance");
 
-  $("balance").textContent = user
-    ? rial(user.coins)
-    : "۰ ریال";
+  if (authPanel) authPanel.classList.toggle("hidden", loggedIn);
+  if (gamePanel) gamePanel.classList.toggle("hidden", !loggedIn);
+  if (logoutBtn) logoutBtn.classList.toggle("hidden", !loggedIn);
+
+  if (balance) {
+    balance.textContent = user ? rial(user.coins) : "۰ ریال";
+  }
 }
 
 /* موقعیت موشک */
@@ -353,7 +362,10 @@ function getRocketPosition(progress) {
 /* حرکت نرم موشک */
 
 function drawRocket(timestamp) {
-  if (!rocket) return;
+  if (!rocket) {
+    animationFrame = null;
+    return;
+  }
 
   if (!lastFrameTime) lastFrameTime = timestamp;
 
@@ -434,10 +446,30 @@ function updateRocket(data) {
   lastPhase = data.phase;
 }
 
+/* نمایش تاریخچه */
+
+function renderHistory(history) {
+  const historyElement = $("history");
+  if (!historyElement) return;
+
+  const fragment = document.createDocumentFragment();
+
+  for (const item of (history || [])) {
+    const span = document.createElement("span");
+
+    span.textContent =
+      Number(item.crashAt).toFixed(2) + "x";
+
+    fragment.appendChild(span);
+  }
+
+  historyElement.replaceChildren(fragment);
+}
+
 /* دریافت اطلاعات بازی */
 
 async function refresh() {
-  if (refreshing) return;
+  if (refreshing || document.hidden) return;
 
   if (refreshTimer) {
     clearTimeout(refreshTimer);
@@ -450,14 +482,13 @@ async function refresh() {
     const data = await api("/api/game");
     latestGame = data;
 
-    if (data.user) {
-      setLoggedIn(data.user);
-    } else {
-      setLoggedIn(null);
-    }
+    setLoggedIn(data.user || null);
 
-    $("multiplier").textContent =
-      Number(data.multiplier).toFixed(2) + "x";
+    const multiplierElement = $("multiplier");
+    if (multiplierElement) {
+      multiplierElement.textContent =
+        Number(data.multiplier).toFixed(2) + "x";
+    }
 
     const status = {
       waiting: "در انتظار شروع دور بعدی...",
@@ -465,21 +496,30 @@ async function refresh() {
       crashed: "💥 سقوط کرد!"
     };
 
-    $("gameStatus").textContent =
-      status[data.phase] || "";
+    const statusElement = $("gameStatus");
+    if (statusElement) {
+      statusElement.textContent = status[data.phase] || "";
+    }
 
     updateRocket(data);
 
     const bet = data.myBet;
 
-    $("betBtn").disabled =
-      !loggedIn || data.phase !== "waiting" || !!bet;
+    const betBtn = $("betBtn");
+    const cashoutBtn = $("cashoutBtn");
 
-    $("cashoutBtn").disabled =
-      !loggedIn ||
-      data.phase !== "running" ||
-      !bet ||
-      bet.cashedOut;
+    if (betBtn) {
+      betBtn.disabled =
+        !loggedIn || data.phase !== "waiting" || !!bet;
+    }
+
+    if (cashoutBtn) {
+      cashoutBtn.disabled =
+        !loggedIn ||
+        data.phase !== "running" ||
+        !bet ||
+        bet.cashedOut;
+    }
 
     if (bet) {
       if (bet.cashedOut) {
@@ -501,15 +541,7 @@ async function refresh() {
       }
     }
 
-    $("history").replaceChildren();
-
-    for (const item of (data.history || [])) {
-      const span = document.createElement("span");
-      span.textContent =
-        Number(item.crashAt).toFixed(2) + "x";
-
-      $("history").appendChild(span);
-    }
+    renderHistory(data.history);
 
   } catch (error) {
     showMessage("betMessage", error.message);
@@ -517,11 +549,23 @@ async function refresh() {
   } finally {
     refreshing = false;
 
-    refreshTimer = setTimeout(
-      refresh,
-      document.hidden ? 1500 : 250
-    );
+    scheduleRefresh();
   }
+}
+
+/* زمان‌بندی دریافت اطلاعات */
+
+function scheduleRefresh() {
+  if (refreshTimer) {
+    clearTimeout(refreshTimer);
+    refreshTimer = null;
+  }
+
+  if (document.hidden) return;
+
+  refreshTimer = setTimeout(() => {
+    refresh();
+  }, VISIBLE_REFRESH_MS);
 }
 
 /* ورود */
@@ -538,6 +582,7 @@ $("loginBtn").addEventListener("click", async () => {
 
     setLoggedIn(result.user);
     showMessage("authMessage", "");
+
     refreshOnlineCount();
     refresh();
 
@@ -560,6 +605,7 @@ $("registerBtn").addEventListener("click", async () => {
 
     setLoggedIn(result.user);
     showMessage("authMessage", "حساب ساخته شد!");
+
     refreshOnlineCount();
     refresh();
 
@@ -580,6 +626,7 @@ $("logoutBtn").addEventListener("click", async () => {
     stopEngineSound();
 
     showMessage("authMessage", "از حساب خارج شدی");
+
     refreshOnlineCount();
     refresh();
 
@@ -611,10 +658,7 @@ $("betBtn").addEventListener("click", async () => {
       amount: amountRial
     });
 
-    showMessage(
-      "betMessage",
-      "شرط با موفقیت ثبت شد"
-    );
+    showMessage("betMessage", "شرط با موفقیت ثبت شد");
 
     refresh();
 
@@ -657,10 +701,23 @@ window.addEventListener("resize", () => {
   }
 });
 
-/* تغییر تب */
+/* مدیریت تب فعال و غیرفعال */
 
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) {
+  if (document.hidden) {
+    if (refreshTimer) {
+      clearTimeout(refreshTimer);
+      refreshTimer = null;
+    }
+
+    stopEngineSound();
+  } else {
+    lastFrameTime = 0;
+
+    if (latestGame && latestGame.phase === "running") {
+      startEngineSound();
+    }
+
     refresh();
     refreshOnlineCount();
   }
