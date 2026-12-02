@@ -14,11 +14,129 @@ const track = document.querySelector(".track");
 let animationFrame = null;
 let targetProgress = 0;
 let currentProgress = 0;
-let currentPhase = "waiting";
 let lastFrameTime = 0;
+
+let audioContext = null;
+let engineOscillator = null;
+let engineGain = null;
+let soundEnabled = false;
 
 function rial(value) {
   return Number(value || 0).toLocaleString("fa-IR") + " ریال";
+}
+
+/* سیستم صدا */
+
+function enableSound() {
+  const AudioContextClass =
+    window.AudioContext || window.webkitAudioContext;
+
+  if (!AudioContextClass) return;
+
+  if (!audioContext) {
+    audioContext = new AudioContextClass();
+  }
+
+  if (audioContext.state === "suspended") {
+    audioContext.resume();
+  }
+
+  soundEnabled = true;
+}
+
+function playTone(frequency, duration, type = "sine", volume = 0.08) {
+  if (!soundEnabled || !audioContext) return;
+
+  const oscillator = audioContext.createOscillator();
+  const gain = audioContext.createGain();
+
+  oscillator.type = type;
+  oscillator.frequency.setValueAtTime(
+    frequency,
+    audioContext.currentTime
+  );
+
+  gain.gain.setValueAtTime(volume, audioContext.currentTime);
+  gain.gain.exponentialRampToValueAtTime(
+    0.001,
+    audioContext.currentTime + duration
+  );
+
+  oscillator.connect(gain);
+  gain.connect(audioContext.destination);
+
+  oscillator.start();
+  oscillator.stop(audioContext.currentTime + duration);
+}
+
+function startEngineSound() {
+  if (!soundEnabled || !audioContext || engineOscillator) return;
+
+  engineOscillator = audioContext.createOscillator();
+  engineGain = audioContext.createGain();
+
+  engineOscillator.type = "sawtooth";
+  engineOscillator.frequency.value = 75;
+  engineGain.gain.value = 0.015;
+
+  engineOscillator.connect(engineGain);
+  engineGain.connect(audioContext.destination);
+
+  engineOscillator.start();
+}
+
+function updateEngineSound(progress) {
+  if (!engineOscillator || !audioContext || !engineGain) return;
+
+  engineOscillator.frequency.setTargetAtTime(
+    75 + progress * 150,
+    audioContext.currentTime,
+    0.15
+  );
+
+  engineGain.gain.setTargetAtTime(
+    0.015 + progress * 0.025,
+    audioContext.currentTime,
+    0.15
+  );
+}
+
+function stopEngineSound() {
+  if (!engineOscillator || !audioContext) return;
+
+  const oscillator = engineOscillator;
+  const gain = engineGain;
+
+  engineOscillator = null;
+  engineGain = null;
+
+  gain.gain.setTargetAtTime(
+    0.001,
+    audioContext.currentTime,
+    0.08
+  );
+
+  setTimeout(() => {
+    try {
+      oscillator.stop();
+    } catch {}
+  }, 250);
+}
+
+function playCrashSound() {
+  stopEngineSound();
+
+  playTone(100, 0.45, "sawtooth", 0.12);
+  playTone(55, 0.65, "triangle", 0.15);
+
+  setTimeout(() => playTone(40, 0.4, "sine", 0.1), 100);
+}
+
+function playCashoutSound() {
+  playTone(520, 0.15, "sine", 0.07);
+
+  setTimeout(() => playTone(720, 0.2, "sine", 0.08), 120);
+  setTimeout(() => playTone(950, 0.3, "sine", 0.07), 250);
 }
 
 async function api(url, method = "GET", data) {
@@ -54,7 +172,7 @@ function setLoggedIn(user) {
     : "۰ ریال";
 }
 
-/* محاسبه موقعیت موشک */
+/* موقعیت موشک */
 
 function getRocketPosition(progress) {
   const width = track ? track.clientWidth : 600;
@@ -72,7 +190,7 @@ function getRocketPosition(progress) {
   return { horizontal, vertical };
 }
 
-/* حرکت پیوسته با requestAnimationFrame */
+/* حرکت نرم موشک */
 
 function drawRocket(timestamp) {
   if (!rocket) return;
@@ -95,6 +213,8 @@ function drawRocket(timestamp) {
   rocket.style.left = position.horizontal + "px";
   rocket.style.bottom = position.vertical + "px";
 
+  updateEngineSound(currentProgress);
+
   animationFrame = requestAnimationFrame(drawRocket);
 }
 
@@ -105,14 +225,7 @@ function startRocketAnimation() {
   animationFrame = requestAnimationFrame(drawRocket);
 }
 
-function stopRocketAnimation() {
-  if (animationFrame) {
-    cancelAnimationFrame(animationFrame);
-    animationFrame = null;
-  }
-}
-
-/* دریافت وضعیت موشک از سرور */
+/* وضعیت بازی و صدا */
 
 function updateRocket(data) {
   if (!rocket) return;
@@ -130,8 +243,7 @@ function updateRocket(data) {
     if (lastPhase !== "waiting") {
       rocket.classList.remove("exploded");
       currentProgress = 0;
-      rocket.style.left = "8%";
-      rocket.style.bottom = "15px";
+      stopEngineSound();
     }
   }
 
@@ -139,6 +251,7 @@ function updateRocket(data) {
     if (lastPhase !== "running") {
       rocket.classList.remove("exploded");
       currentProgress = Math.max(currentProgress, progress);
+      startEngineSound();
     }
 
     targetProgress = Math.max(targetProgress, progress);
@@ -147,16 +260,16 @@ function updateRocket(data) {
   if (data.phase === "crashed") {
     if (lastPhase !== "crashed") {
       rocket.classList.add("exploded");
+      playCrashSound();
     }
 
     targetProgress = Math.max(targetProgress, progress);
   }
 
-  currentPhase = data.phase;
   lastPhase = data.phase;
 }
 
-/* بروزرسانی بازی */
+/* دریافت اطلاعات بازی */
 
 async function refresh() {
   if (refreshing) return;
@@ -226,10 +339,7 @@ async function refresh() {
 
     for (const item of (data.history || [])) {
       const span = document.createElement("span");
-
-      span.textContent =
-        Number(item.crashAt).toFixed(2) + "x";
-
+      span.textContent = Number(item.crashAt).toFixed(2) + "x";
       $("history").appendChild(span);
     }
 
@@ -238,16 +348,15 @@ async function refresh() {
 
   } finally {
     refreshing = false;
-
-    const delay = document.hidden ? 1500 : 250;
-
-    refreshTimer = setTimeout(refresh, delay);
+    refreshTimer = setTimeout(refresh, document.hidden ? 1500 : 250);
   }
 }
 
 /* ورود */
 
 $("loginBtn").addEventListener("click", async () => {
+  enableSound();
+
   try {
     const result = await api("/api/login", "POST", {
       username: $("username").value,
@@ -263,14 +372,13 @@ $("loginBtn").addEventListener("click", async () => {
   }
 });
 
-/* ثبت‌نام */
+/* ثبت نام */
 
 $("registerBtn").addEventListener("click", async () => {
+  enableSound();
+
   if (!$("acceptRules").checked) {
-    showMessage(
-      "authMessage",
-      "برای ثبت‌نام باید قوانین و مقررات را بپذیرید."
-    );
+    showMessage("authMessage", "برای ثبت‌نام باید قوانین را بپذیرید.");
     return;
   }
 
@@ -296,6 +404,7 @@ $("logoutBtn").addEventListener("click", async () => {
     await api("/api/logout", "POST");
 
     setLoggedIn(null);
+    stopEngineSound();
     showMessage("authMessage", "از حساب خارج شدی");
     refresh();
 
@@ -304,9 +413,11 @@ $("logoutBtn").addEventListener("click", async () => {
   }
 });
 
-/* ثبت شرط با ریال */
+/* ثبت شرط */
 
 $("betBtn").addEventListener("click", async () => {
+  enableSound();
+
   try {
     const amountRial = Number($("betAmount").value);
 
@@ -315,14 +426,10 @@ $("betBtn").addEventListener("click", async () => {
       amountRial < 100000 ||
       amountRial % 100000 !== 0
     ) {
-      throw new Error(
-        "مبلغ شرط باید حداقل ۱۰۰٬۰۰۰ ریال و مضربی از آن باشد."
-      );
+      throw new Error("مبلغ شرط باید حداقل ۱۰۰٬۰۰۰ ریال و مضربی از آن باشد.");
     }
 
-    await api("/api/bet", "POST", {
-      amount: amountRial
-    });
+    await api("/api/bet", "POST", { amount: amountRial });
 
     showMessage("betMessage", "شرط با موفقیت ثبت شد");
     refresh();
@@ -332,11 +439,13 @@ $("betBtn").addEventListener("click", async () => {
   }
 });
 
-/* برداشت سود */
+/* برداشت */
 
 $("cashoutBtn").addEventListener("click", async () => {
   try {
     const result = await api("/api/cashout", "POST");
+
+    playCashoutSound();
 
     showMessage(
       "betMessage",
@@ -350,26 +459,21 @@ $("cashoutBtn").addEventListener("click", async () => {
   }
 });
 
-/* هنگام تغییر اندازه صفحه */
+/* تغییر اندازه صفحه */
 
 window.addEventListener("resize", () => {
   if (rocket && latestGame) {
     const position = getRocketPosition(currentProgress);
-
     rocket.style.left = position.horizontal + "px";
     rocket.style.bottom = position.vertical + "px";
   }
 });
 
-/* مدیریت تب غیرفعال */
-
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) {
-    refresh();
-  }
+  if (!document.hidden) refresh();
 });
 
-/* شروع برنامه */
+/* شروع */
 
 async function init() {
   startRocketAnimation();
@@ -377,7 +481,6 @@ async function init() {
   try {
     const result = await api("/api/me");
     setLoggedIn(result.user);
-
   } catch {
     setLoggedIn(null);
   }
