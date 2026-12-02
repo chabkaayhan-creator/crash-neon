@@ -10,20 +10,34 @@ const crypto = require("crypto");
 
 const app = express();
 
-app.use(express.json());
+app.disable("x-powered-by");
+app.use(express.json({ limit: "10kb" }));
 
-// محدودیت تلاش‌های ورود و ثبت‌نام
-function createRateLimiter(
-  maxAttempts = 10,
-  windowMs = 15 * 60 * 1000,
-  useUsername = false
-) {
+const DB_FILE = path.join(__dirname, "db.json");
+const MIN_BET_RIAL = 100000;
+const ONLINE_TIMEOUT_MS = 45000;
+const PORT = Number(process.env.PORT) || 5000;
+
+if (!process.env.ADMIN_USERNAME || !process.env.ADMIN_PASSWORD) {
+  throw new Error("ADMIN_USERNAME و ADMIN_PASSWORD باید تنظیم شوند.");
+}
+
+if (!process.env.SESSION_SECRET) {
+  throw new Error("SESSION_SECRET تنظیم نشده است.");
+}
+
+if (process.env.ADMIN_PASSWORD.length < 8) {
+  throw new Error("رمز مدیر باید حداقل ۸ کاراکتر باشد.");
+}
+
+// محدودیت تلاش‌ها
+function createRateLimiter(maxAttempts = 10, windowMs = 900000, useUsername = false) {
   const attempts = new Map();
 
   return (req, res, next) => {
     const ip = req.ip || req.socket.remoteAddress || "unknown";
     const username = useUsername
-      ? String(req.body.username || "").trim().toLowerCase()
+      ? String(req.body?.username || "").trim().toLowerCase()
       : "";
 
     const key = useUsername ? `${ip}:${username}` : ip;
@@ -36,21 +50,20 @@ function createRateLimiter(
     }
 
     if (record.count >= maxAttempts) {
-      const remainingSeconds = Math.ceil(
+      const remaining = Math.ceil(
         (windowMs - (now - record.start)) / 1000
       );
 
-      res.set("Retry-After", String(remainingSeconds));
+      res.set("Retry-After", String(remaining));
 
       return res.status(429).json({
-        error: "تعداد تلاش‌ها زیاد است. ۱۵ دقیقه دیگر دوباره امتحان کن."
+        error: "تعداد تلاش‌ها زیاد است. بعداً دوباره امتحان کن."
       });
     }
 
     record.count++;
     attempts.set(key, record);
 
-    // پاک‌سازی رکوردهای منقضی‌شده برای جلوگیری از رشد حافظه
     if (attempts.size > 5000) {
       for (const [savedKey, savedRecord] of attempts) {
         if (now - savedRecord.start >= windowMs) {
@@ -63,20 +76,13 @@ function createRateLimiter(
   };
 }
 
-const loginLimiter = createRateLimiter(10, 15 * 60 * 1000, true);
-const registerLimiter = createRateLimiter(10, 15 * 60 * 1000);
-const adminLoginLimiter = createRateLimiter(10, 15 * 60 * 1000, true);
+const loginLimiter = createRateLimiter(10, 900000, true);
+const registerLimiter = createRateLimiter(10, 900000);
+const adminLoginLimiter = createRateLimiter(10, 900000, true);
 
-// تنظیمات امنیتی مدیر
-if (!process.env.ADMIN_USERNAME || !process.env.ADMIN_PASSWORD) {
-  throw new Error("ADMIN_USERNAME و ADMIN_PASSWORD باید تنظیم شوند.");
-}
-
-if (!process.env.SESSION_SECRET) {
-  throw new Error("SESSION_SECRET تنظیم نشده است.");
-}
-
+// نشست‌ها
 app.use(session({
+  name: "crashneon.sid",
   secret: process.env.SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
@@ -90,125 +96,107 @@ app.use(session({
 
 app.use(express.static(path.join(__dirname, "public")));
 
-const DB_FILE = path.join(__dirname, "db.json");
-const MIN_BET_RIAL = 100000;
+// دیتابیس
+function loadDB() {
+  if (!fs.existsSync(DB_FILE)) {
+    throw new Error(
+      "فایل db.json پیدا نشد. برای جلوگیری از حذف اطلاعات، سرور متوقف شد."
+    );
+  }
 
-// سیستم شمارش کاربران آنلاین
+  let loaded;
+
+  try {
+    loaded = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
+  } catch (error) {
+    throw new Error(
+      "فایل db.json قابل خواندن نیست. قبل از ادامه از اطلاعات پشتیبان بگیر."
+    );
+  }
+
+  if (
+    !loaded ||
+    typeof loaded !== "object" ||
+    !Array.isArray(loaded.users) ||
+    !Array.isArray(loaded.ledger) ||
+    !Array.isArray(loaded.rounds)
+  ) {
+    throw new Error("ساختار db.json معتبر نیست.");
+  }
+
+  if (!loaded.settings || typeof loaded.settings !== "object") {
+    loaded.settings = { minCrash: 1.2, maxCrash: 5 };
+  }
+
+  if (!Object.prototype.hasOwnProperty.call(loaded, "scheduledCrash")) {
+    loaded.scheduledCrash = null;
+  }
+
+  if (!Number.isSafeInteger(Number(loaded.currentRoundId || 0))) {
+    throw new Error("شماره دور فعلی در دیتابیس معتبر نیست.");
+  }
+
+  for (const user of loaded.users) {
+    if (
+      !user ||
+      typeof user.id !== "string" ||
+      typeof user.username !== "string" ||
+      !Number.isSafeInteger(Number(user.coins)) ||
+      Number(user.coins) < 0
+    ) {
+      throw new Error("اطلاعات یکی از کاربران در دیتابیس معتبر نیست.");
+    }
+
+    user.coins = Number(user.coins);
+  }
+
+  return loaded;
+}
+
+let db = loadDB();
+
+// واحد پول را بدون تبدیل خودکار بررسی می‌کنیم.
+if (db.currencyUnit && db.currencyUnit !== "rial") {
+  throw new Error("واحد پول دیتابیس ناشناخته است. تبدیل خودکار انجام نشد.");
+}
+
+function saveDB() {
+  const tempFile = DB_FILE + ".tmp";
+
+  fs.writeFileSync(
+    tempFile,
+    JSON.stringify(db, null, 2),
+    { encoding: "utf8", mode: 0o600 }
+  );
+
+  fs.renameSync(tempFile, DB_FILE);
+}
+
+if (!db.currencyUnit) {
+  if (db.users.length > 0 || db.ledger.length > 0) {
+    throw new Error(
+      "واحد پول دیتابیس مشخص نیست. قبل از تعیین واحد، موجودی‌ها تغییر داده نمی‌شوند."
+    );
+  }
+
+  db.currencyUnit = "rial";
+  saveDB();
+}
+
 const onlineUsers = new Map();
-const ONLINE_TIMEOUT_MS = 45000;
 
 function getOnlineCount() {
   const cutoff = Date.now() - ONLINE_TIMEOUT_MS;
 
-  for (const [userId, lastSeen] of onlineUsers) {
-    if (lastSeen < cutoff) {
-      onlineUsers.delete(userId);
-    }
+  for (const [id, time] of onlineUsers) {
+    if (time < cutoff) onlineUsers.delete(id);
   }
 
   return onlineUsers.size;
 }
 
 function markUserOnline(user) {
-  if (user) {
-    onlineUsers.set(user.id, Date.now());
-  }
-}
-
-function loadDB() {
-  try {
-    return JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
-  } catch {
-    return {
-      users: [],
-      ledger: [],
-      rounds: [],
-      settings: {
-        minCrash: 1.2,
-        maxCrash: 5
-      }
-    };
-  }
-}
-
-let db = loadDB();
-
-if (!Array.isArray(db.users)) db.users = [];
-if (!Array.isArray(db.ledger)) db.ledger = [];
-if (!Array.isArray(db.rounds)) db.rounds = [];
-
-if (!db.settings) {
-  db.settings = { minCrash: 1.2, maxCrash: 5 };
-}
-
-if (!Object.prototype.hasOwnProperty.call(db, "scheduledCrash")) {
-  db.scheduledCrash = null;
-}
-
-function saveDB() {
-  fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
-}
-
-// تبدیل یک‌باره موجودی‌های قدیمی به ریال
-function migrateToRial() {
-  if (db.currencyUnit === "rial") return;
-
-  if (db.currencyUnit) {
-    throw new Error("واحد پول پایگاه داده ناشناخته است.");
-  }
-
-  function convertOldAmount(value) {
-    const oldAmount = Number(value || 0);
-    const newAmount = oldAmount * 100000;
-
-    if (
-      !Number.isSafeInteger(oldAmount) ||
-      !Number.isSafeInteger(newAmount)
-    ) {
-      throw new Error("مقدار موجودی برای تبدیل معتبر نیست.");
-    }
-
-    return newAmount;
-  }
-
-  db.users.forEach(user => {
-    user.coins = convertOldAmount(user.coins);
-  });
-
-  db.ledger.forEach(item => {
-    item.amount = convertOldAmount(item.amount);
-  });
-
-  db.currencyUnit = "rial";
-  saveDB();
-}
-
-migrateToRial();
-
-let game = {
-  phase: "waiting",
-  multiplier: 1,
-  roundId: Number(db.currentRoundId) || 0,
-  crashAt: 2,
-  startedAt: null,
-  bets: {},
-  history: []
-};
-
-let adminPasswordHash;
-
-bcrypt.hash(process.env.ADMIN_PASSWORD, 10).then(hash => {
-  adminPasswordHash = hash;
-}).catch(error => {
-  console.error("خطا در آماده‌سازی رمز مدیر:", error);
-  process.exit(1);
-});
-
-function randomCrash() {
-  const min = Math.max(1.01, Number(db.settings.minCrash));
-  const max = Math.max(min, Number(db.settings.maxCrash));
-
-  return Number((min + Math.random() * (max - min)).toFixed(2));
+  if (user) onlineUsers.set(user.id, Date.now());
 }
 
 function getUser(req) {
@@ -217,9 +205,7 @@ function getUser(req) {
 
 function requireLogin(req, res, next) {
   if (!getUser(req)) {
-    return res.status(401).json({
-      error: "ابتدا وارد حساب شو."
-    });
+    return res.status(401).json({ error: "ابتدا وارد حساب شو." });
   }
 
   next();
@@ -227,12 +213,17 @@ function requireLogin(req, res, next) {
 
 function requireAdmin(req, res, next) {
   if (!req.session.isAdmin) {
-    return res.status(401).json({
-      error: "دسترسی مدیر لازم است."
-    });
+    return res.status(401).json({ error: "دسترسی مدیر لازم است." });
   }
 
   next();
+}
+
+function publicUser(user) {
+  return {
+    username: user.username,
+    coins: user.coins
+  };
 }
 
 function addLedger(username, amount, reason) {
@@ -246,11 +237,27 @@ function addLedger(username, amount, reason) {
   db.ledger = db.ledger.slice(0, 500);
 }
 
-function publicUser(user) {
-  return {
-    username: user.username,
-    coins: user.coins
-  };
+function validAmount(value) {
+  return Number.isSafeInteger(value) && value > 0;
+}
+
+// وضعیت بازی
+let game = {
+  phase: "waiting",
+  multiplier: 1,
+  roundId: Number(db.currentRoundId) || 0,
+  crashAt: 2,
+  startedAt: null,
+  bets: {},
+  history: db.rounds.slice(0, 30),
+  plannedCrash: null
+};
+
+function randomCrash() {
+  const min = Math.max(1.01, Number(db.settings.minCrash));
+  const max = Math.max(min, Number(db.settings.maxCrash));
+
+  return Number((min + Math.random() * (max - min)).toFixed(2));
 }
 
 function gameSnapshot(req) {
@@ -258,14 +265,12 @@ function gameSnapshot(req) {
 
   markUserOnline(user);
 
-  const myBet = user ? game.bets[user.id] || null : null;
-
   return {
     phase: game.phase,
     multiplier: game.multiplier,
     roundId: game.roundId,
     user: user ? publicUser(user) : null,
-    myBet,
+    myBet: user ? game.bets[user.id] || null : null,
     history: game.history.slice(0, 15),
     onlineCount: getOnlineCount(),
     scheduledCrash: db.scheduledCrash || game.plannedCrash || null
@@ -275,8 +280,8 @@ function gameSnapshot(req) {
 // ثبت‌نام
 app.post("/api/register", registerLimiter, async (req, res) => {
   try {
-    const username = String(req.body.username || "").trim();
-    const password = String(req.body.password || "");
+    const username = String(req.body?.username || "").trim();
+    const password = String(req.body?.password || "");
 
     if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
       return res.status(400).json({
@@ -316,62 +321,77 @@ app.post("/api/register", registerLimiter, async (req, res) => {
     db.users.push(user);
     saveDB();
 
-    req.session.userId = user.id;
-
-    req.session.save(error => {
+    req.session.regenerate(error => {
       if (error) {
+        db.users = db.users.filter(item => item.id !== user.id);
+        saveDB();
+
         return res.status(500).json({
-          error: "خطا در ذخیره نشست کاربر."
+          error: "خطا در ایجاد نشست."
         });
       }
 
-      res.json({ user: publicUser(user) });
+      req.session.userId = user.id;
+
+      req.session.save(error => {
+        if (error) {
+          return res.status(500).json({
+            error: "خطا در ذخیره نشست."
+          });
+        }
+
+        res.json({ user: publicUser(user) });
+      });
     });
   } catch (error) {
-    console.error(error);
+    console.error("Register error:", error);
     res.status(500).json({ error: "خطا در ثبت‌نام." });
   }
 });
 
 // ورود کاربر
 app.post("/api/login", loginLimiter, async (req, res) => {
-  const username = String(req.body.username || "").trim();
-  const password = String(req.body.password || "");
+  try {
+    const username = String(req.body?.username || "").trim();
+    const password = String(req.body?.password || "");
 
-  const user = db.users.find(item =>
-    item.username.toLowerCase() === username.toLowerCase()
-  );
+    const user = db.users.find(item =>
+      item.username.toLowerCase() === username.toLowerCase()
+    );
 
-  if (!user || !(await bcrypt.compare(password, user.password))) {
-    return res.status(401).json({
-      error: "نام کاربری یا رمز عبور اشتباه است."
-    });
-  }
-
-  req.session.regenerate(error => {
-    if (error) {
-      return res.status(500).json({ error: "خطا در ورود." });
+    if (!user || !(await bcrypt.compare(password, user.password))) {
+      return res.status(401).json({
+        error: "نام کاربری یا رمز عبور اشتباه است."
+      });
     }
 
-    req.session.userId = user.id;
-
-    req.session.save(error => {
+    req.session.regenerate(error => {
       if (error) {
-        return res.status(500).json({ error: "خطا در ذخیره نشست." });
+        return res.status(500).json({ error: "خطا در ورود." });
       }
 
-      res.json({ user: publicUser(user) });
+      req.session.userId = user.id;
+
+      req.session.save(error => {
+        if (error) {
+          return res.status(500).json({
+            error: "خطا در ذخیره نشست."
+          });
+        }
+
+        res.json({ user: publicUser(user) });
+      });
     });
-  });
+  } catch (error) {
+    res.status(500).json({ error: "خطا در ورود." });
+  }
 });
 
 // خروج کاربر
 app.post("/api/logout", (req, res) => {
   const user = getUser(req);
 
-  if (user) {
-    onlineUsers.delete(user.id);
-  }
+  if (user) onlineUsers.delete(user.id);
 
   req.session.destroy(() => {
     res.json({ success: true });
@@ -384,37 +404,24 @@ app.get("/api/me", (req, res) => {
   res.json({ user: user ? publicUser(user) : null });
 });
 
-// وضعیت بازی
+// بازی
 app.get("/api/game", (req, res) => {
   res.set("Cache-Control", "no-store");
   res.json(gameSnapshot(req));
 });
 
-// ثبت حضور کاربر و دریافت تعداد آنلاین‌ها
 app.post("/api/heartbeat", requireLogin, (req, res) => {
-  const user = getUser(req);
-
-  if (user) {
-    onlineUsers.set(user.id, Date.now());
-  }
-
+  markUserOnline(getUser(req));
   res.set("Cache-Control", "no-store");
-  res.json({
-    success: true,
-    count: getOnlineCount()
-  });
+  res.json({ success: true, count: getOnlineCount() });
 });
 
-// دریافت تعداد کاربران آنلاین
 app.get("/api/online-users", (req, res) => {
   res.set("Cache-Control", "no-store");
-
-  res.json({
-    count: getOnlineCount()
-  });
+  res.json({ count: getOnlineCount() });
 });
 
-// ثبت شرط به ریال
+// ثبت شرط
 app.post("/api/bet", requireLogin, (req, res) => {
   if (game.phase !== "waiting") {
     return res.status(400).json({
@@ -423,12 +430,9 @@ app.post("/api/bet", requireLogin, (req, res) => {
   }
 
   const user = getUser(req);
-  const amount = Number(req.body.amount);
+  const amount = Number(req.body?.amount);
 
-  if (
-    !Number.isSafeInteger(amount) ||
-    amount < MIN_BET_RIAL
-  ) {
+  if (!validAmount(amount) || amount < MIN_BET_RIAL) {
     return res.status(400).json({
       error: "حداقل مبلغ شرط ۱۰۰٬۰۰۰ ریال است."
     });
@@ -457,13 +461,10 @@ app.post("/api/bet", requireLogin, (req, res) => {
   addLedger(user.username, -amount, "ثبت شرط");
   saveDB();
 
-  res.json({
-    success: true,
-    user: publicUser(user)
-  });
+  res.json({ success: true, user: publicUser(user) });
 });
 
-// برداشت جایزه به ریال
+// برداشت
 app.post("/api/cashout", requireLogin, (req, res) => {
   if (game.phase !== "running") {
     return res.status(400).json({
@@ -483,9 +484,17 @@ app.post("/api/cashout", requireLogin, (req, res) => {
   const multiplier = game.multiplier;
   const reward = Math.floor(bet.amount * multiplier);
 
+  if (
+    !Number.isSafeInteger(reward) ||
+    !Number.isSafeInteger(user.coins + reward)
+  ) {
+    return res.status(400).json({
+      error: "مقدار جایزه بیش از حد مجاز است."
+    });
+  }
+
   bet.cashedOut = true;
   bet.cashoutMultiplier = multiplier;
-
   user.coins += reward;
 
   addLedger(user.username, reward, "برداشت از بازی");
@@ -498,40 +507,54 @@ app.post("/api/cashout", requireLogin, (req, res) => {
   });
 });
 
+// رمز مدیر
+let adminPasswordHash = null;
+
+async function prepareAdminPassword() {
+  adminPasswordHash = await bcrypt.hash(
+    process.env.ADMIN_PASSWORD,
+    12
+  );
+}
+
 // ورود مدیر
 app.post("/api/admin/login", adminLoginLimiter, async (req, res) => {
-  const username = String(req.body.username || "");
-  const password = String(req.body.password || "");
+  try {
+    const username = String(req.body?.username || "");
+    const password = String(req.body?.password || "");
 
-  if (
-    username !== process.env.ADMIN_USERNAME ||
-    !adminPasswordHash ||
-    !(await bcrypt.compare(password, adminPasswordHash))
-  ) {
-    return res.status(401).json({
-      error: "اطلاعات مدیر اشتباه است."
-    });
-  }
-
-  req.session.regenerate(error => {
-    if (error) {
-      return res.status(500).json({
-        error: "خطا در ورود مدیر."
+    if (
+      username !== process.env.ADMIN_USERNAME ||
+      !adminPasswordHash ||
+      !(await bcrypt.compare(password, adminPasswordHash))
+    ) {
+      return res.status(401).json({
+        error: "اطلاعات مدیر اشتباه است."
       });
     }
 
-    req.session.isAdmin = true;
-
-    req.session.save(error => {
+    req.session.regenerate(error => {
       if (error) {
         return res.status(500).json({
-          error: "خطا در ذخیره نشست مدیر."
+          error: "خطا در ورود مدیر."
         });
       }
 
-      res.json({ success: true });
+      req.session.isAdmin = true;
+
+      req.session.save(error => {
+        if (error) {
+          return res.status(500).json({
+            error: "خطا در ذخیره نشست مدیر."
+          });
+        }
+
+        res.json({ success: true });
+      });
     });
-  });
+  } catch (error) {
+    res.status(500).json({ error: "خطا در ورود مدیر." });
+  }
 });
 
 // خروج مدیر
@@ -555,8 +578,8 @@ app.get("/api/admin/data", requireAdmin, (req, res) => {
 
 // برنامه‌ریزی نتیجه دور
 app.post("/api/admin/schedule-crash", requireAdmin, (req, res) => {
-  const roundId = Number(req.body.roundId);
-  const crashAt = Number(req.body.crashAt);
+  const roundId = Number(req.body?.roundId);
+  const crashAt = Number(req.body?.crashAt);
 
   if (!Number.isSafeInteger(roundId) || roundId <= game.roundId) {
     return res.status(400).json({
@@ -577,24 +600,20 @@ app.post("/api/admin/schedule-crash", requireAdmin, (req, res) => {
 
   saveDB();
 
-  res.json({
-    success: true,
-    scheduledCrash: db.scheduledCrash
-  });
+  res.json({ success: true, scheduledCrash: db.scheduledCrash });
 });
 
 // لغو نتیجه برنامه‌ریزی‌شده
 app.post("/api/admin/clear-scheduled-crash", requireAdmin, (req, res) => {
   db.scheduledCrash = null;
   saveDB();
-
   res.json({ success: true });
 });
 
-// افزایش یا کاهش موجودی به ریال
+// شارژ و کاهش موجودی
 app.post("/api/admin/coins", requireAdmin, (req, res) => {
-  const username = String(req.body.username || "").trim();
-  const amount = Number(req.body.amount);
+  const username = String(req.body?.username || "").trim();
+  const amount = Number(req.body?.amount);
 
   if (!Number.isSafeInteger(amount) || amount === 0) {
     return res.status(400).json({
@@ -614,12 +633,9 @@ app.post("/api/admin/coins", requireAdmin, (req, res) => {
 
   const newBalance = user.coins + amount;
 
-  if (
-    !Number.isSafeInteger(newBalance) ||
-    newBalance < 0
-  ) {
+  if (!Number.isSafeInteger(newBalance) || newBalance < 0) {
     return res.status(400).json({
-      error: "موجودی کاربر کافی نیست یا مقدار بیش از حد است."
+      error: "موجودی کافی نیست یا مقدار بیش از حد است."
     });
   }
 
@@ -633,16 +649,13 @@ app.post("/api/admin/coins", requireAdmin, (req, res) => {
 
   saveDB();
 
-  res.json({
-    success: true,
-    user: publicUser(user)
-  });
+  res.json({ success: true, user: publicUser(user) });
 });
 
 // تنظیم ضرایب
 app.post("/api/admin/settings", requireAdmin, (req, res) => {
-  const minCrash = Number(req.body.minCrash);
-  const maxCrash = Number(req.body.maxCrash);
+  const minCrash = Number(req.body?.minCrash);
+  const maxCrash = Number(req.body?.maxCrash);
 
   if (
     !Number.isFinite(minCrash) ||
@@ -659,13 +672,10 @@ app.post("/api/admin/settings", requireAdmin, (req, res) => {
   db.settings = { minCrash, maxCrash };
   saveDB();
 
-  res.json({
-    success: true,
-    settings: db.settings
-  });
+  res.json({ success: true, settings: db.settings });
 });
 
-// شروع دور جدید
+// شروع دور
 function startRound() {
   game.roundId++;
   db.currentRoundId = game.roundId;
@@ -681,7 +691,6 @@ function startRound() {
   ) {
     game.crashAt = Number(db.scheduledCrash.crashAt);
     game.plannedCrash = { ...db.scheduledCrash };
-
     db.scheduledCrash = null;
     saveDB();
   } else {
@@ -724,7 +733,6 @@ function startRound() {
         db.rounds = db.rounds.slice(0, 500);
 
         saveDB();
-
         clearInterval(tick);
 
         setTimeout(startRound, 5000);
@@ -738,9 +746,23 @@ app.get("/admin", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "admin.html"));
 });
 
-const PORT = Number(process.env.PORT) || 5000;
+// خطاهای عمومی
+app.use((error, req, res, next) => {
+  console.error("Server error:", error);
+  res.status(500).json({ error: "خطای داخلی سرور." });
+});
 
-app.listen(PORT, "0.0.0.0", () => {
-  console.log("CRASH NEON is running on port " + PORT);
-  startRound();
+// راه‌اندازی
+async function startServer() {
+  await prepareAdminPassword();
+
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log("CRASH NEON is running on port " + PORT);
+    startRound();
+  });
+}
+
+startServer().catch(error => {
+  console.error("Startup error:", error);
+  process.exit(1);
 });
