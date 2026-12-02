@@ -5,6 +5,9 @@ let loggedIn = false;
 let latestGame = null;
 let lastPhase = null;
 
+let refreshing = false;
+let refreshTimer = null;
+
 const rocket = document.querySelector(".rocket");
 
 function rial(value) {
@@ -28,7 +31,8 @@ async function api(url, method = "GET", data) {
 }
 
 function showMessage(id, message) {
-  $(id).textContent = message;
+  const element = $(id);
+  if (element) element.textContent = message;
 }
 
 function setLoggedIn(user) {
@@ -44,6 +48,8 @@ function setLoggedIn(user) {
 }
 
 function updateRocket(data) {
+  if (!rocket) return;
+
   const multiplier = Number(data.multiplier) || 1;
 
   const progress = Math.max(
@@ -71,6 +77,16 @@ function updateRocket(data) {
 }
 
 async function refresh() {
+  // جلوگیری از درخواست‌های هم‌زمان
+  if (refreshing) return;
+
+  if (refreshTimer) {
+    clearTimeout(refreshTimer);
+    refreshTimer = null;
+  }
+
+  refreshing = true;
+
   try {
     const data = await api("/api/game");
     latestGame = data;
@@ -127,15 +143,25 @@ async function refresh() {
 
     $("history").replaceChildren();
 
-    for (const item of data.history) {
+    for (const item of (data.history || [])) {
       const span = document.createElement("span");
+
       span.textContent =
         Number(item.crashAt).toFixed(2) + "x";
 
       $("history").appendChild(span);
     }
+
   } catch (error) {
     showMessage("betMessage", error.message);
+
+  } finally {
+    refreshing = false;
+
+    // در تب غیرفعال درخواست‌ها کمتر شوند
+    const delay = document.hidden ? 1500 : 500;
+
+    refreshTimer = setTimeout(refresh, delay);
   }
 }
 
@@ -150,6 +176,7 @@ $("loginBtn").addEventListener("click", async () => {
     setLoggedIn(result.user);
     showMessage("authMessage", "");
     refresh();
+
   } catch (error) {
     showMessage("authMessage", error.message);
   }
@@ -174,6 +201,7 @@ $("registerBtn").addEventListener("click", async () => {
     setLoggedIn(result.user);
     showMessage("authMessage", "حساب ساخته شد!");
     refresh();
+
   } catch (error) {
     showMessage("authMessage", error.message);
   }
@@ -183,14 +211,17 @@ $("registerBtn").addEventListener("click", async () => {
 $("logoutBtn").addEventListener("click", async () => {
   try {
     await api("/api/logout", "POST");
+
     setLoggedIn(null);
     showMessage("authMessage", "از حساب خارج شدی");
+    refresh();
+
   } catch (error) {
     showMessage("betMessage", error.message);
   }
 });
 
-// ثبت شرط با مبلغ مستقیم ریالی
+// ثبت شرط مستقیم با ریال
 $("betBtn").addEventListener("click", async () => {
   try {
     const amountRial = Number($("betAmount").value);
@@ -211,6 +242,7 @@ $("betBtn").addEventListener("click", async () => {
 
     showMessage("betMessage", "شرط با موفقیت ثبت شد");
     refresh();
+
   } catch (error) {
     showMessage("betMessage", error.message);
   }
@@ -227,6 +259,7 @@ $("cashoutBtn").addEventListener("click", async () => {
     );
 
     refresh();
+
   } catch (error) {
     showMessage("betMessage", error.message);
   }
@@ -237,12 +270,12 @@ async function init() {
   try {
     const result = await api("/api/me");
     setLoggedIn(result.user);
+
   } catch {
     setLoggedIn(null);
   }
 
   refresh();
-  setInterval(refresh, 300);
 }
 
 init();
