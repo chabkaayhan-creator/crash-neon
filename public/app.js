@@ -2,6 +2,7 @@
 const $ = id => document.getElementById(id);
 
 let loggedIn = false;
+let currentUser = null;
 let latestGame = null;
 let lastPhase = null;
 
@@ -10,7 +11,6 @@ let refreshTimer = null;
 let onlineTimer = null;
 
 const VISIBLE_REFRESH_MS = 500;
-const HIDDEN_REFRESH_MS = 2000;
 const ONLINE_REFRESH_MS = 10000;
 
 const rocket = document.querySelector(".rocket");
@@ -35,7 +35,7 @@ function rial(value) {
   return Number(value || 0).toLocaleString("fa-IR") + " ریال";
 }
 
-/* سیستم صدای سینمایی */
+/* سیستم صدا */
 
 function enableSound() {
   const AudioContextClass =
@@ -224,8 +224,6 @@ function stopEngineSound() {
   }, 500);
 }
 
-/* صدای انفجار */
-
 function playCrashSound() {
   stopEngineSound();
 
@@ -239,8 +237,6 @@ function playCrashSound() {
     playTone(65, 0.45, "triangle", 0.08, 30);
   }, 180);
 }
-
-/* صدای برد */
 
 function playCashoutSound() {
   playTone(523.25, 0.25, "sine", 0.09);
@@ -258,8 +254,6 @@ function playCashoutSound() {
   }, 340);
 }
 
-/* صدای کلیک */
-
 function playClickSound() {
   playTone(650, 0.07, "sine", 0.035, 850);
 }
@@ -269,8 +263,9 @@ function playClickSound() {
 async function api(url, method = "GET", data) {
   const response = await fetch(url, {
     method,
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
-    body: data ? JSON.stringify(data) : undefined,
+    body: data !== undefined ? JSON.stringify(data) : undefined,
     cache: "no-store"
   });
 
@@ -283,58 +278,56 @@ async function api(url, method = "GET", data) {
   return result;
 }
 
-function showMessage(id, message) {
+function showMessage(id, text) {
   const element = $(id);
-  if (element) element.textContent = message;
+  if (element) element.textContent = text;
 }
 
-/* شمارش کاربران آنلاین */
+/* کاربران آنلاین */
 
 async function refreshOnlineCount() {
   try {
-    const result = loggedIn
-      ? await api("/api/heartbeat", "POST")
-      : await api("/api/online-users");
+    if (loggedIn) {
+      await api("/api/heartbeat", "POST");
+    }
 
+    const result = await api("/api/online-users");
     const countElement = $("onlineCount");
 
     if (countElement) {
       countElement.textContent =
         Number(result.count || 0).toLocaleString("fa-IR");
     }
-  } catch (error) {
-    // خطای شمارنده نباید بازی را متوقف کند.
-  }
+  } catch {}
 }
 
 function startOnlineCounter() {
-  if (onlineTimer) {
-    clearInterval(onlineTimer);
-  }
+  if (onlineTimer) clearInterval(onlineTimer);
 
   refreshOnlineCount();
 
-  onlineTimer = setInterval(() => {
-    refreshOnlineCount();
-  }, ONLINE_REFRESH_MS);
+  onlineTimer = setInterval(
+    refreshOnlineCount,
+    ONLINE_REFRESH_MS
+  );
 }
 
 /* وضعیت ورود */
 
 function setLoggedIn(user) {
+  currentUser = user || null;
   loggedIn = !!user;
 
-  const authPanel = $("authPanel");
-  const gamePanel = $("gamePanel");
-  const logoutBtn = $("logoutBtn");
+  $("authPanel")?.classList.toggle("hidden", loggedIn);
+  $("gamePanel")?.classList.toggle("hidden", !loggedIn);
+  $("logoutBtn")?.classList.toggle("hidden", !loggedIn);
+
   const balance = $("balance");
 
-  if (authPanel) authPanel.classList.toggle("hidden", loggedIn);
-  if (gamePanel) gamePanel.classList.toggle("hidden", !loggedIn);
-  if (logoutBtn) logoutBtn.classList.toggle("hidden", !loggedIn);
-
   if (balance) {
-    balance.textContent = user ? rial(user.coins) : "۰ ریال";
+    balance.textContent = user
+      ? rial(user.balance ?? user.coins ?? 0)
+      : "۰ ریال";
   }
 }
 
@@ -350,16 +343,12 @@ function getRocketPosition(progress) {
   const maxLeft = Math.max(0, width - rocketWidth - 12);
   const maxBottom = Math.max(15, height - rocketHeight - 5);
 
-  const horizontal =
-    0.08 * maxLeft + progress * 0.92 * maxLeft;
-
+  const horizontal = 0.08 * maxLeft + progress * 0.92 * maxLeft;
   const vertical =
     15 + Math.sin(progress * Math.PI / 2) * (maxBottom - 15);
 
   return { horizontal, vertical };
 }
-
-/* حرکت نرم موشک */
 
 function drawRocket(timestamp) {
   if (!rocket) {
@@ -446,7 +435,7 @@ function updateRocket(data) {
   lastPhase = data.phase;
 }
 
-/* نمایش تاریخچه */
+/* تاریخچه */
 
 function renderHistory(history) {
   const historyElement = $("history");
@@ -456,9 +445,8 @@ function renderHistory(history) {
 
   for (const item of (history || [])) {
     const span = document.createElement("span");
-
     span.textContent =
-      Number(item.crashAt).toFixed(2) + "x";
+      Number(item.multiplier || 0).toFixed(2) + "x";
 
     fragment.appendChild(span);
   }
@@ -482,12 +470,24 @@ async function refresh() {
     const data = await api("/api/game");
     latestGame = data;
 
-    setLoggedIn(data.user || null);
+    if (data.balance === null || data.balance === undefined) {
+      setLoggedIn(null);
+    } else {
+      if (!loggedIn) {
+        setLoggedIn({ balance: data.balance });
+      } else {
+        const balance = $("balance");
+        if (balance) balance.textContent = rial(data.balance);
+
+        if (currentUser) currentUser.balance = data.balance;
+      }
+    }
 
     const multiplierElement = $("multiplier");
+
     if (multiplierElement) {
       multiplierElement.textContent =
-        Number(data.multiplier).toFixed(2) + "x";
+        Number(data.multiplier || 1).toFixed(2) + "x";
     }
 
     const status = {
@@ -504,7 +504,6 @@ async function refresh() {
     updateRocket(data);
 
     const bet = data.myBet;
-
     const betBtn = $("betBtn");
     const cashoutBtn = $("cashoutBtn");
 
@@ -518,17 +517,17 @@ async function refresh() {
         !loggedIn ||
         data.phase !== "running" ||
         !bet ||
-        bet.cashedOut;
+        bet.status !== "active";
     }
 
     if (bet) {
-      if (bet.cashedOut) {
+      if (bet.cashedOut || bet.status === "cashed_out") {
         showMessage(
           "betMessage",
           "برداشت انجام شد؛ ضریب: " +
           bet.cashoutMultiplier + "x"
         );
-      } else if (data.phase === "crashed") {
+      } else if (bet.status === "lost" || data.phase === "crashed") {
         showMessage(
           "betMessage",
           "این شرط با سقوط دور از دست رفت."
@@ -545,10 +544,8 @@ async function refresh() {
 
   } catch (error) {
     showMessage("betMessage", error.message);
-
   } finally {
     refreshing = false;
-
     scheduleRefresh();
   }
 }
@@ -556,28 +553,22 @@ async function refresh() {
 /* زمان‌بندی دریافت اطلاعات */
 
 function scheduleRefresh() {
-  if (refreshTimer) {
-    clearTimeout(refreshTimer);
-    refreshTimer = null;
-  }
-
+  if (refreshTimer) clearTimeout(refreshTimer);
   if (document.hidden) return;
 
-  refreshTimer = setTimeout(() => {
-    refresh();
-  }, VISIBLE_REFRESH_MS);
+  refreshTimer = setTimeout(refresh, VISIBLE_REFRESH_MS);
 }
 
 /* ورود */
 
-$("loginBtn").addEventListener("click", async () => {
+$("loginBtn")?.addEventListener("click", async () => {
   enableSound();
   playClickSound();
 
   try {
     const result = await api("/api/login", "POST", {
-      username: $("username").value,
-      password: $("password").value
+      username: $("username")?.value || "",
+      password: $("password")?.value || ""
     });
 
     setLoggedIn(result.user);
@@ -585,22 +576,21 @@ $("loginBtn").addEventListener("click", async () => {
 
     refreshOnlineCount();
     refresh();
-
   } catch (error) {
     showMessage("authMessage", error.message);
   }
 });
 
-/* ثبت نام */
+/* ثبت‌نام */
 
-$("registerBtn").addEventListener("click", async () => {
+$("registerBtn")?.addEventListener("click", async () => {
   enableSound();
   playClickSound();
 
   try {
     const result = await api("/api/register", "POST", {
-      username: $("username").value,
-      password: $("password").value
+      username: $("username")?.value || "",
+      password: $("password")?.value || ""
     });
 
     setLoggedIn(result.user);
@@ -608,7 +598,6 @@ $("registerBtn").addEventListener("click", async () => {
 
     refreshOnlineCount();
     refresh();
-
   } catch (error) {
     showMessage("authMessage", error.message);
   }
@@ -616,7 +605,7 @@ $("registerBtn").addEventListener("click", async () => {
 
 /* خروج */
 
-$("logoutBtn").addEventListener("click", async () => {
+$("logoutBtn")?.addEventListener("click", async () => {
   playClickSound();
 
   try {
@@ -629,7 +618,6 @@ $("logoutBtn").addEventListener("click", async () => {
 
     refreshOnlineCount();
     refresh();
-
   } catch (error) {
     showMessage("betMessage", error.message);
   }
@@ -637,39 +625,53 @@ $("logoutBtn").addEventListener("click", async () => {
 
 /* ثبت شرط */
 
-$("betBtn").addEventListener("click", async () => {
+$("betBtn")?.addEventListener("click", async () => {
   enableSound();
   playClickSound();
 
   try {
-    const amountRial = Number($("betAmount").value);
+    const amount = Number($("betAmount")?.value);
 
     if (
-      !Number.isSafeInteger(amountRial) ||
-      amountRial < 100000 ||
-      amountRial % 100000 !== 0
+      !Number.isSafeInteger(amount) ||
+      amount < 100000 ||
+      amount % 100000 !== 0
     ) {
       throw new Error(
         "مبلغ شرط باید حداقل ۱۰۰٬۰۰۰ ریال و مضربی از آن باشد."
       );
     }
 
+    const autoValue = $("autoCashout")?.value.trim();
+    let autoCashout;
+
+    if (autoValue) {
+      autoCashout = Number(autoValue);
+
+      if (
+        !Number.isFinite(autoCashout) ||
+        autoCashout < 1.01 ||
+        autoCashout > 1000
+      ) {
+        throw new Error("ضریب برداشت خودکار باید بین ۱٫۰۱ تا ۱۰۰۰ باشد.");
+      }
+    }
+
     await api("/api/bet", "POST", {
-      amount: amountRial
+      amount,
+      ...(autoCashout !== undefined ? { autoCashout } : {})
     });
 
-    showMessage("betMessage", "شرط با موفقیت ثبت شد");
-
+    showMessage("betMessage", "شرط با موفقیت ثبت شد.");
     refresh();
-
   } catch (error) {
     showMessage("betMessage", error.message);
   }
 });
 
-/* برداشت */
+/* برداشت سود */
 
-$("cashoutBtn").addEventListener("click", async () => {
+$("cashoutBtn")?.addEventListener("click", async () => {
   enableSound();
   playClickSound();
 
@@ -680,11 +682,10 @@ $("cashoutBtn").addEventListener("click", async () => {
 
     showMessage(
       "betMessage",
-      "برداشت موفق! " + rial(result.reward) + " دریافت کردی."
+      "برداشت موفق! " + rial(result.payout) + " دریافت کردی."
     );
 
     refresh();
-
   } catch (error) {
     showMessage("betMessage", error.message);
   }
@@ -723,7 +724,7 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-/* شروع بازی */
+/* شروع برنامه */
 
 async function init() {
   startRocketAnimation();
