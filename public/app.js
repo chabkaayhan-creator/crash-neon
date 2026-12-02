@@ -106,8 +106,26 @@ $("loginBtn").addEventListener("click", async () => {
   }
 });
 
+
 $("registerBtn").addEventListener("click", async () => {
+  if (!$("acceptRules").checked) {
+    showMessage("authMessage", "برای ثبت‌نام باید قوانین و مقررات را بپذیرید.");
+    return;
+  }
+
   try {
+    const result = await api("/api/register", "POST", {
+      username: $("username").value,
+      password: $("password").value
+    });
+    setLoggedIn(result.user);
+    showMessage("authMessage", "حساب ساخته شد!");
+    refresh();
+  } catch (error) {
+    showMessage("authMessage", error.message);
+  }
+});
+
     const result = await api("/api/register", "POST", {
       username: $("username").value,
       password: $("password").value
