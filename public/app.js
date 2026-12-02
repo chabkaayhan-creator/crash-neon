@@ -17,15 +17,20 @@ let currentProgress = 0;
 let lastFrameTime = 0;
 
 let audioContext = null;
+let masterGain = null;
 let engineOscillator = null;
+let engineOscillator2 = null;
 let engineGain = null;
+let engineFilter = null;
 let soundEnabled = false;
+
+/* نمایش ریال */
 
 function rial(value) {
   return Number(value || 0).toLocaleString("fa-IR") + " ریال";
 }
 
-/* سیستم صدا */
+/* سیستم صدای سینمایی CRASH NEON */
 
 function enableSound() {
   const AudioContextClass =
@@ -35,6 +40,16 @@ function enableSound() {
 
   if (!audioContext) {
     audioContext = new AudioContextClass();
+
+    masterGain = audioContext.createGain();
+    masterGain.gain.value = 0.65;
+
+    const compressor = audioContext.createDynamicsCompressor();
+    compressor.threshold.value = -18;
+    compressor.knee.value = 20;
+    compressor.ratio.value = 4;
+    compressor.connect(masterGain);
+    masterGain.connect(audioContext.destination);
   }
 
   if (audioContext.state === "suspended") {
@@ -44,100 +59,207 @@ function enableSound() {
   soundEnabled = true;
 }
 
-function playTone(frequency, duration, type = "sine", volume = 0.08) {
+function playTone(
+  frequency,
+  duration,
+  type = "sine",
+  volume = 0.1,
+  endFrequency = null
+) {
   if (!soundEnabled || !audioContext) return;
 
+  const now = audioContext.currentTime;
   const oscillator = audioContext.createOscillator();
   const gain = audioContext.createGain();
 
   oscillator.type = type;
-  oscillator.frequency.setValueAtTime(
-    frequency,
-    audioContext.currentTime
-  );
+  oscillator.frequency.setValueAtTime(frequency, now);
 
-  gain.gain.setValueAtTime(volume, audioContext.currentTime);
-  gain.gain.exponentialRampToValueAtTime(
-    0.001,
-    audioContext.currentTime + duration
-  );
+  if (endFrequency) {
+    oscillator.frequency.exponentialRampToValueAtTime(
+      Math.max(1, endFrequency),
+      now + duration
+    );
+  }
+
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.exponentialRampToValueAtTime(volume, now + 0.025);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
   oscillator.connect(gain);
-  gain.connect(audioContext.destination);
+  gain.connect(masterGain);
 
-  oscillator.start();
-  oscillator.stop(audioContext.currentTime + duration);
+  oscillator.start(now);
+  oscillator.stop(now + duration + 0.03);
 }
+
+function playNoise(duration, volume, filterFrequency) {
+  if (!soundEnabled || !audioContext) return;
+
+  const now = audioContext.currentTime;
+  const length = Math.floor(audioContext.sampleRate * duration);
+
+  const buffer = audioContext.createBuffer(
+    1,
+    length,
+    audioContext.sampleRate
+  );
+
+  const channel = buffer.getChannelData(0);
+
+  for (let i = 0; i < length; i++) {
+    channel[i] = Math.random() * 2 - 1;
+  }
+
+  const source = audioContext.createBufferSource();
+  const filter = audioContext.createBiquadFilter();
+  const gain = audioContext.createGain();
+
+  source.buffer = buffer;
+  filter.type = "lowpass";
+  filter.frequency.value = filterFrequency;
+
+  gain.gain.setValueAtTime(volume, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+  source.connect(filter);
+  filter.connect(gain);
+  gain.connect(masterGain);
+
+  source.start(now);
+  source.stop(now + duration);
+}
+
+/* صدای موتور موشک */
 
 function startEngineSound() {
   if (!soundEnabled || !audioContext || engineOscillator) return;
 
+  const now = audioContext.currentTime;
+
   engineOscillator = audioContext.createOscillator();
+  engineOscillator2 = audioContext.createOscillator();
   engineGain = audioContext.createGain();
+  engineFilter = audioContext.createBiquadFilter();
 
   engineOscillator.type = "sawtooth";
-  engineOscillator.frequency.value = 75;
-  engineGain.gain.value = 0.015;
+  engineOscillator.frequency.value = 65;
 
-  engineOscillator.connect(engineGain);
-  engineGain.connect(audioContext.destination);
+  engineOscillator2.type = "triangle";
+  engineOscillator2.frequency.value = 95;
+
+  engineFilter.type = "lowpass";
+  engineFilter.frequency.value = 240;
+
+  engineGain.gain.setValueAtTime(0.001, now);
+  engineGain.gain.linearRampToValueAtTime(0.035, now + 1);
+
+  engineOscillator.connect(engineFilter);
+  engineOscillator2.connect(engineFilter);
+  engineFilter.connect(engineGain);
+  engineGain.connect(masterGain);
 
   engineOscillator.start();
+  engineOscillator2.start();
 }
 
 function updateEngineSound(progress) {
   if (!engineOscillator || !audioContext || !engineGain) return;
 
+  const now = audioContext.currentTime;
+  const level = Math.max(0, Math.min(1, progress));
+
   engineOscillator.frequency.setTargetAtTime(
-    75 + progress * 150,
-    audioContext.currentTime,
-    0.15
+    65 + level * 100,
+    now,
+    0.25
+  );
+
+  engineOscillator2.frequency.setTargetAtTime(
+    95 + level * 170,
+    now,
+    0.25
+  );
+
+  engineFilter.frequency.setTargetAtTime(
+    240 + level * 1100,
+    now,
+    0.3
   );
 
   engineGain.gain.setTargetAtTime(
-    0.015 + progress * 0.025,
-    audioContext.currentTime,
-    0.15
+    0.025 + level * 0.025,
+    now,
+    0.3
   );
 }
 
 function stopEngineSound() {
   if (!engineOscillator || !audioContext) return;
 
-  const oscillator = engineOscillator;
+  const first = engineOscillator;
+  const second = engineOscillator2;
   const gain = engineGain;
 
   engineOscillator = null;
+  engineOscillator2 = null;
   engineGain = null;
+  engineFilter = null;
 
-  gain.gain.setTargetAtTime(
-    0.001,
-    audioContext.currentTime,
-    0.08
-  );
+  const now = audioContext.currentTime;
+
+  gain.gain.cancelScheduledValues(now);
+  gain.gain.setTargetAtTime(0.001, now, 0.12);
 
   setTimeout(() => {
     try {
-      oscillator.stop();
+      first.stop();
+      second.stop();
     } catch {}
-  }, 250);
+  }, 500);
 }
+
+/* صدای انفجار */
 
 function playCrashSound() {
   stopEngineSound();
 
-  playTone(100, 0.45, "sawtooth", 0.12);
-  playTone(55, 0.65, "triangle", 0.15);
+  playNoise(0.8, 0.22, 900);
+  playNoise(0.35, 0.12, 2500);
 
-  setTimeout(() => playTone(40, 0.4, "sine", 0.1), 100);
+  playTone(90, 0.7, "sawtooth", 0.18, 28);
+  playTone(48, 0.9, "sine", 0.2, 22);
+
+  setTimeout(() => {
+    playTone(65, 0.45, "triangle", 0.08, 30);
+  }, 180);
 }
+
+/* صدای برد */
 
 function playCashoutSound() {
-  playTone(520, 0.15, "sine", 0.07);
+  playTone(523.25, 0.25, "sine", 0.09);
 
-  setTimeout(() => playTone(720, 0.2, "sine", 0.08), 120);
-  setTimeout(() => playTone(950, 0.3, "sine", 0.07), 250);
+  setTimeout(() => {
+    playTone(659.25, 0.25, "sine", 0.09);
+  }, 110);
+
+  setTimeout(() => {
+    playTone(783.99, 0.3, "sine", 0.1);
+  }, 220);
+
+  setTimeout(() => {
+    playTone(1046.5, 0.5, "sine", 0.11);
+  }, 340);
 }
+
+/* صدای کلیک */
+
+function playClickSound() {
+  playTone(650, 0.07, "sine", 0.035, 850);
+}
+
+/* ارتباط با سرور */
 
 async function api(url, method = "GET", data) {
   const response = await fetch(url, {
@@ -159,6 +281,8 @@ function showMessage(id, message) {
   const element = $(id);
   if (element) element.textContent = message;
 }
+
+/* وضعیت ورود */
 
 function setLoggedIn(user) {
   loggedIn = !!user;
@@ -184,8 +308,11 @@ function getRocketPosition(progress) {
   const maxLeft = Math.max(0, width - rocketWidth - 12);
   const maxBottom = Math.max(15, height - rocketHeight - 5);
 
-  const horizontal = 0.08 * maxLeft + progress * 0.92 * maxLeft;
-  const vertical = 15 + Math.sin(progress * Math.PI / 2) * (maxBottom - 15);
+  const horizontal =
+    0.08 * maxLeft + progress * 0.92 * maxLeft;
+
+  const vertical =
+    15 + Math.sin(progress * Math.PI / 2) * (maxBottom - 15);
 
   return { horizontal, vertical };
 }
@@ -197,12 +324,17 @@ function drawRocket(timestamp) {
 
   if (!lastFrameTime) lastFrameTime = timestamp;
 
-  const delta = Math.min((timestamp - lastFrameTime) / 1000, 0.05);
+  const delta = Math.min(
+    (timestamp - lastFrameTime) / 1000,
+    0.05
+  );
+
   lastFrameTime = timestamp;
 
   const smoothing = 1 - Math.exp(-delta * 7);
 
-  currentProgress += (targetProgress - currentProgress) * smoothing;
+  currentProgress +=
+    (targetProgress - currentProgress) * smoothing;
 
   if (Math.abs(targetProgress - currentProgress) < 0.0005) {
     currentProgress = targetProgress;
@@ -225,7 +357,7 @@ function startRocketAnimation() {
   animationFrame = requestAnimationFrame(drawRocket);
 }
 
-/* وضعیت بازی و صدا */
+/* وضعیت بازی */
 
 function updateRocket(data) {
   if (!rocket) return;
@@ -300,7 +432,8 @@ async function refresh() {
       crashed: "💥 سقوط کرد!"
     };
 
-    $("gameStatus").textContent = status[data.phase] || "";
+    $("gameStatus").textContent =
+      status[data.phase] || "";
 
     updateRocket(data);
 
@@ -339,7 +472,9 @@ async function refresh() {
 
     for (const item of (data.history || [])) {
       const span = document.createElement("span");
-      span.textContent = Number(item.crashAt).toFixed(2) + "x";
+      span.textContent =
+        Number(item.crashAt).toFixed(2) + "x";
+
       $("history").appendChild(span);
     }
 
@@ -348,7 +483,11 @@ async function refresh() {
 
   } finally {
     refreshing = false;
-    refreshTimer = setTimeout(refresh, document.hidden ? 1500 : 250);
+
+    refreshTimer = setTimeout(
+      refresh,
+      document.hidden ? 1500 : 250
+    );
   }
 }
 
@@ -356,6 +495,7 @@ async function refresh() {
 
 $("loginBtn").addEventListener("click", async () => {
   enableSound();
+  playClickSound();
 
   try {
     const result = await api("/api/login", "POST", {
@@ -376,9 +516,13 @@ $("loginBtn").addEventListener("click", async () => {
 
 $("registerBtn").addEventListener("click", async () => {
   enableSound();
+  playClickSound();
 
   if (!$("acceptRules").checked) {
-    showMessage("authMessage", "برای ثبت‌نام باید قوانین را بپذیرید.");
+    showMessage(
+      "authMessage",
+      "برای ثبت‌نام باید قوانین را بپذیرید."
+    );
     return;
   }
 
@@ -400,11 +544,14 @@ $("registerBtn").addEventListener("click", async () => {
 /* خروج */
 
 $("logoutBtn").addEventListener("click", async () => {
+  playClickSound();
+
   try {
     await api("/api/logout", "POST");
 
     setLoggedIn(null);
     stopEngineSound();
+
     showMessage("authMessage", "از حساب خارج شدی");
     refresh();
 
@@ -417,6 +564,7 @@ $("logoutBtn").addEventListener("click", async () => {
 
 $("betBtn").addEventListener("click", async () => {
   enableSound();
+  playClickSound();
 
   try {
     const amountRial = Number($("betAmount").value);
@@ -426,12 +574,20 @@ $("betBtn").addEventListener("click", async () => {
       amountRial < 100000 ||
       amountRial % 100000 !== 0
     ) {
-      throw new Error("مبلغ شرط باید حداقل ۱۰۰٬۰۰۰ ریال و مضربی از آن باشد.");
+      throw new Error(
+        "مبلغ شرط باید حداقل ۱۰۰٬۰۰۰ ریال و مضربی از آن باشد."
+      );
     }
 
-    await api("/api/bet", "POST", { amount: amountRial });
+    await api("/api/bet", "POST", {
+      amount: amountRial
+    });
 
-    showMessage("betMessage", "شرط با موفقیت ثبت شد");
+    showMessage(
+      "betMessage",
+      "شرط با موفقیت ثبت شد"
+    );
+
     refresh();
 
   } catch (error) {
@@ -442,6 +598,9 @@ $("betBtn").addEventListener("click", async () => {
 /* برداشت */
 
 $("cashoutBtn").addEventListener("click", async () => {
+  enableSound();
+  playClickSound();
+
   try {
     const result = await api("/api/cashout", "POST");
 
@@ -464,16 +623,19 @@ $("cashoutBtn").addEventListener("click", async () => {
 window.addEventListener("resize", () => {
   if (rocket && latestGame) {
     const position = getRocketPosition(currentProgress);
+
     rocket.style.left = position.horizontal + "px";
     rocket.style.bottom = position.vertical + "px";
   }
 });
 
+/* تغییر تب */
+
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) refresh();
 });
 
-/* شروع */
+/* شروع بازی */
 
 async function init() {
   startRocketAnimation();
