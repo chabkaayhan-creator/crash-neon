@@ -1,6 +1,14 @@
+
 const $ = id => document.getElementById(id);
 
+const RIAL_PER_COIN = 100000;
+
 let adminData = null;
+
+function rial(value) {
+  return (Number(value || 0) * RIAL_PER_COIN)
+    .toLocaleString("fa-IR") + " ریال";
+}
 
 async function adminApi(url, method = "GET", data) {
   const response = await fetch(url, {
@@ -10,7 +18,11 @@ async function adminApi(url, method = "GET", data) {
   });
 
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || "خطا");
+
+  if (!response.ok) {
+    throw new Error(result.error || "خطا");
+  }
+
   return result;
 }
 
@@ -35,6 +47,7 @@ function showPanel() {
 
 function renderUsers() {
   const search = $("searchUser").value.trim().toLowerCase();
+
   const users = adminData.users.filter(user =>
     user.username.toLowerCase().includes(search)
   );
@@ -42,7 +55,7 @@ function renderUsers() {
   $("usersList").innerHTML = users.map(user => `
     <div class="user-item">
       <span>${escapeHTML(user.username)}</span>
-      <span>${Number(user.coins).toLocaleString("fa-IR")} سکه</span>
+      <span>${rial(user.coins)}</span>
       <button class="small choose-user"
         data-user="${escapeHTML(user.username)}">انتخاب</button>
     </div>
@@ -59,7 +72,10 @@ function renderLedger() {
   $("ledger").innerHTML = adminData.ledger.map(item => `
     <div class="ledger-item">
       <span>${escapeHTML(item.username)}</span>
-      <span>${item.amount > 0 ? "+" : ""}${item.amount} سکه</span>
+      <span>
+        ${item.amount > 0 ? "+" : ""}
+        ${rial(item.amount)}
+      </span>
       <span>${escapeHTML(item.reason)}</span>
       <small>${escapeHTML(new Date(item.time).toLocaleString("fa-IR"))}</small>
     </div>
@@ -84,10 +100,14 @@ function renderScheduledCrash() {
       "scheduledCrashMessage",
       `برنامه ثبت‌شده: دور ${planned.roundId} با ضریب ${planned.crashAt}x`
     );
+
     $("targetRound").value = planned.roundId;
     $("targetCrash").value = planned.crashAt;
   } else {
-    message("scheduledCrashMessage", "هیچ نتیجه‌ای برنامه‌ریزی نشده است.");
+    message(
+      "scheduledCrashMessage",
+      "هیچ نتیجه‌ای برنامه‌ریزی نشده است."
+    );
   }
 }
 
@@ -103,6 +123,7 @@ async function loadData() {
   renderScheduledCrash();
 }
 
+// ورود مدیر
 $("adminLoginBtn").addEventListener("click", async () => {
   try {
     await adminApi("/api/admin/login", "POST", {
@@ -112,30 +133,54 @@ $("adminLoginBtn").addEventListener("click", async () => {
 
     showPanel();
     await loadData();
+
     message("adminMessage", "");
   } catch (error) {
     message("adminMessage", error.message);
   }
 });
 
+// جست‌وجوی کاربران
 $("searchUser").addEventListener("input", () => {
   if (adminData) renderUsers();
 });
 
+// تغییر موجودی با ریال
 $("changeCoinsBtn").addEventListener("click", async () => {
   try {
+    const amountRial = Number($("coinAmount").value);
+
+    if (
+      !Number.isSafeInteger(amountRial) ||
+      amountRial === 0 ||
+      amountRial % RIAL_PER_COIN !== 0
+    ) {
+      throw new Error(
+        "مبلغ باید غیرصفر و مضربی از ۱۰۰٬۰۰۰ ریال باشد."
+      );
+    }
+
+    const amountCoins = amountRial / RIAL_PER_COIN;
+
     const result = await adminApi("/api/admin/coins", "POST", {
       username: $("coinUsername").value.trim(),
-      amount: Number($("coinAmount").value)
+      amount: amountCoins
     });
 
-    message("coinMessage", "موجودی جدید: " + result.user.coins + " سکه");
+    message(
+      "coinMessage",
+      "موجودی جدید: " + rial(result.user.coins)
+    );
+
+    $("coinAmount").value = "";
+
     await loadData();
   } catch (error) {
     message("coinMessage", error.message);
   }
 });
 
+// تنظیم ضرایب
 $("saveSettingsBtn").addEventListener("click", async () => {
   try {
     const result = await adminApi("/api/admin/settings", "POST", {
@@ -149,12 +194,14 @@ $("saveSettingsBtn").addEventListener("click", async () => {
       result.settings.minCrash + " تا " +
       result.settings.maxCrash
     );
+
     await loadData();
   } catch (error) {
     message("settingsMessage", error.message);
   }
 });
 
+// تعیین نتیجه برنامه‌ریزی‌شده
 $("saveScheduledCrashBtn").addEventListener("click", async () => {
   try {
     const roundId = Number($("targetRound").value);
@@ -174,24 +221,33 @@ $("saveScheduledCrashBtn").addEventListener("click", async () => {
     });
 
     await loadData();
-    message("scheduledCrashMessage", "برنامه ثبت شد و باید به بازیکنان اعلام شود.");
+
+    message(
+      "scheduledCrashMessage",
+      "برنامه ثبت شد و باید به بازیکنان اعلام شود."
+    );
   } catch (error) {
     message("scheduledCrashMessage", error.message);
   }
 });
 
+// لغو برنامه
 $("clearScheduledCrashBtn").addEventListener("click", async () => {
   try {
     await adminApi("/api/admin/clear-scheduled-crash", "POST");
+
     $("targetRound").value = "";
     $("targetCrash").value = "";
+
     await loadData();
+
     message("scheduledCrashMessage", "برنامه لغو شد.");
   } catch (error) {
     message("scheduledCrashMessage", error.message);
   }
 });
 
+// خروج مدیر
 $("adminLogoutBtn").addEventListener("click", async () => {
   try {
     await adminApi("/api/admin/logout", "POST");
