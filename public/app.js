@@ -1,7 +1,11 @@
+
 const $ = id => document.getElementById(id);
 
 let loggedIn = false;
 let latestGame = null;
+let lastPhase = null;
+
+const rocket = document.querySelector(".rocket");
 
 async function api(url, method = "GET", data) {
   const response = await fetch(url, {
@@ -11,7 +15,11 @@ async function api(url, method = "GET", data) {
   });
 
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || "خطا در ارتباط با سرور");
+
+  if (!response.ok) {
+    throw new Error(result.error || "خطا در ارتباط با سرور");
+  }
+
   return result;
 }
 
@@ -21,15 +29,45 @@ function showMessage(id, message) {
 
 function setLoggedIn(user) {
   loggedIn = !!user;
+
   $("authPanel").classList.toggle("hidden", loggedIn);
   $("gamePanel").classList.toggle("hidden", !loggedIn);
   $("logoutBtn").classList.toggle("hidden", !loggedIn);
 
-  if (user) {
-    $("balance").textContent = user.coins.toLocaleString("fa-IR") + " سکه";
-  } else {
-    $("balance").textContent = "۰ سکه";
+  $("balance").textContent = user
+    ? user.coins.toLocaleString("fa-IR") + " سکه"
+    : "۰ سکه";
+}
+
+function updateRocket(data) {
+  const multiplier = Number(data.multiplier) || 1;
+
+  // پیشرفت حرکت موشک
+  const progress = Math.max(
+    0,
+    Math.min(1, (multiplier - 1) / 4)
+  );
+
+  // حرکت افقی و قوسی
+  const horizontal = 8 + progress * 82;
+  const vertical = 15 + Math.sin(progress * Math.PI / 2) * 105;
+
+  rocket.style.left = horizontal + "%";
+  rocket.style.bottom = vertical + "px";
+
+  // افکت سقوط و انفجار
+  if (data.phase === "crashed" && lastPhase !== "crashed") {
+    rocket.classList.add("exploded");
   }
+
+  // آماده‌سازی موشک برای دور بعد
+  if (data.phase === "waiting" && lastPhase !== "waiting") {
+    rocket.classList.remove("exploded");
+    rocket.style.left = "8%";
+    rocket.style.bottom = "15px";
+  }
+
+  lastPhase = data.phase;
 }
 
 async function refresh() {
@@ -49,24 +87,23 @@ async function refresh() {
     const status = {
       waiting: "در انتظار شروع دور بعدی...",
       running: "ضریب در حال افزایش است!",
-      crashed: "سقوط کرد!"
+      crashed: "💥 سقوط کرد!"
     };
 
     $("gameStatus").textContent = status[data.phase] || "";
 
-    const rocketPosition = Math.min(
-      90,
-      Math.max(8, 8 + (Number(data.multiplier) - 1) * 8)
-    );
-    document.querySelector(".rocket").style.left = rocketPosition + "%";
+    updateRocket(data);
 
     const bet = data.myBet;
+
     $("betBtn").disabled =
       !loggedIn || data.phase !== "waiting" || !!bet;
 
     $("cashoutBtn").disabled =
-      !loggedIn || data.phase !== "running" ||
-      !bet || bet.cashedOut;
+      !loggedIn ||
+      data.phase !== "running" ||
+      !bet ||
+      bet.cashedOut;
 
     if (bet) {
       if (bet.cashedOut) {
@@ -75,16 +112,25 @@ async function refresh() {
           "برداشت انجام شد؛ ضریب: " + bet.cashoutMultiplier + "x"
         );
       } else if (data.phase === "crashed") {
-        showMessage("betMessage", "این شرط با سقوط دور از دست رفت.");
+        showMessage(
+          "betMessage",
+          "این شرط با سقوط دور از دست رفت."
+        );
       } else {
-        showMessage("betMessage", "شرط فعال: " + bet.amount + " سکه");
+        showMessage(
+          "betMessage",
+          "شرط فعال: " + bet.amount + " سکه"
+        );
       }
     }
 
     $("history").replaceChildren();
+
     for (const item of data.history) {
       const span = document.createElement("span");
-      span.textContent = Number(item.crashAt).toFixed(2) + "x";
+      span.textContent =
+        Number(item.crashAt).toFixed(2) + "x";
+
       $("history").appendChild(span);
     }
   } catch (error) {
@@ -92,12 +138,14 @@ async function refresh() {
   }
 }
 
+// ورود
 $("loginBtn").addEventListener("click", async () => {
   try {
     const result = await api("/api/login", "POST", {
       username: $("username").value,
       password: $("password").value
     });
+
     setLoggedIn(result.user);
     showMessage("authMessage", "");
     refresh();
@@ -106,10 +154,13 @@ $("loginBtn").addEventListener("click", async () => {
   }
 });
 
-
+// ثبت‌نام
 $("registerBtn").addEventListener("click", async () => {
   if (!$("acceptRules").checked) {
-    showMessage("authMessage", "برای ثبت‌نام باید قوانین و مقررات را بپذیرید.");
+    showMessage(
+      "authMessage",
+      "برای ثبت‌نام باید قوانین و مقررات را بپذیرید."
+    );
     return;
   }
 
@@ -118,6 +169,7 @@ $("registerBtn").addEventListener("click", async () => {
       username: $("username").value,
       password: $("password").value
     });
+
     setLoggedIn(result.user);
     showMessage("authMessage", "حساب ساخته شد!");
     refresh();
@@ -126,18 +178,7 @@ $("registerBtn").addEventListener("click", async () => {
   }
 });
 
-    const result = await api("/api/register", "POST", {
-      username: $("username").value,
-      password: $("password").value
-    });
-    setLoggedIn(result.user);
-    showMessage("authMessage", "حساب ساخته شد!");
-    refresh();
-  } catch (error) {
-    showMessage("authMessage", error.message);
-  }
-});
-
+// خروج
 $("logoutBtn").addEventListener("click", async () => {
   try {
     await api("/api/logout", "POST");
@@ -148,10 +189,13 @@ $("logoutBtn").addEventListener("click", async () => {
   }
 });
 
+// ثبت شرط
 $("betBtn").addEventListener("click", async () => {
   try {
     const amount = Number($("betAmount").value);
+
     await api("/api/bet", "POST", { amount });
+
     showMessage("betMessage", "شرط با موفقیت ثبت شد");
     refresh();
   } catch (error) {
@@ -159,19 +203,23 @@ $("betBtn").addEventListener("click", async () => {
   }
 });
 
+// برداشت سود
 $("cashoutBtn").addEventListener("click", async () => {
   try {
     const result = await api("/api/cashout", "POST");
+
     showMessage(
       "betMessage",
       "برداشت موفق! " + result.reward + " سکه دریافت کردی."
     );
+
     refresh();
   } catch (error) {
     showMessage("betMessage", error.message);
   }
 });
 
+// شروع برنامه
 async function init() {
   try {
     const result = await api("/api/me");
