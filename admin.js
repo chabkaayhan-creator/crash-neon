@@ -1,25 +1,37 @@
+
 const $ = id => document.getElementById(id);
 
-let adminData = null;
+let adminUsers = [];
 
-async function adminApi(url, method = "GET", data) {
+async function adminApi(url, options = {}) {
   const response = await fetch(url, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: data ? JSON.stringify(data) : undefined
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json",
+      ...(options.headers || {})
+    },
+    ...options
   });
 
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || "خطا");
-  return result;
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(data.error || "خطا در ارتباط با سرور");
+  }
+
+  return data;
 }
 
-function message(id, text) {
-  $(id).textContent = text;
+function message(id, text, success = false) {
+  const element = $(id);
+  if (!element) return;
+
+  element.textContent = text;
+  element.style.color = success ? "#35df91" : "#ff6262";
 }
 
 function escapeHTML(value) {
-  return String(value).replace(/[&<>"']/g, char => ({
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
     "&": "&amp;",
     "<": "&lt;",
     ">": "&gt;",
@@ -28,157 +40,293 @@ function escapeHTML(value) {
   })[char]);
 }
 
-function showPanel() {
-  $("adminLogin").classList.add("hidden");
-  $("adminPanel").classList.remove("hidden");
+function rial(value) {
+  return Number(value || 0).toLocaleString("fa-IR") + " ریال";
 }
 
-function renderUsers() {
-  const search = $("searchUser").value.trim().toLowerCase();
-  const users = adminData.users.filter(user =>
-    user.username.toLowerCase().includes(search)
-  );
+function showPanel(isLoggedIn) {
+  if ($("adminLogin")) {
+    $("adminLogin").style.display = isLoggedIn ? "none" : "block";
+  }
 
-  $("usersList").innerHTML = users.map(user => `
-    <div class="user-item">
-      <span>${escapeHTML(user.username)}</span>
-      <span>${Number(user.coins).toLocaleString("fa-IR")} سکه</span>
-      <button class="small choose-user"
-        data-user="${escapeHTML(user.username)}">انتخاب</button>
+  if ($("adminPanel")) {
+    $("adminPanel").style.display = isLoggedIn ? "block" : "none";
+  }
+}
+
+function renderUsers(users) {
+  adminUsers = Array.isArray(users) ? users : [];
+
+  const container = $("usersList");
+  if (!container) return;
+
+  if (!adminUsers.length) {
+    container.innerHTML = "<p>کاربری پیدا نشد.</p>";
+    return;
+  }
+
+  container.innerHTML = adminUsers.map(user => `
+    <div class="admin-user">
+      <div>
+        <strong>${escapeHTML(user.username)}</strong>
+        <small>شناسه: ${escapeHTML(user.id)}</small>
+      </div>
+      <div>
+        <strong>${rial(user.balance)}</strong>
+        <button
+          type="button"
+          class="select-user-btn"
+          data-username="${escapeHTML(user.username)}">
+          انتخاب کاربر
+        </button>
+      </div>
     </div>
-  `).join("") || "<p>کاربری پیدا نشد.</p>";
+  `).join("");
 
-  document.querySelectorAll(".choose-user").forEach(button => {
+  container.querySelectorAll(".select-user-btn").forEach(button => {
     button.addEventListener("click", () => {
-      $("coinUsername").value = button.dataset.user;
+      if ($("coinUsername")) {
+        $("coinUsername").value = button.dataset.username;
+      }
     });
   });
 }
 
-function renderLedger() {
-  $("ledger").innerHTML = adminData.ledger.map(item => `
-    <div class="ledger-item">
-      <span>${escapeHTML(item.username)}</span>
-      <span>${item.amount > 0 ? "+" : ""}${item.amount} سکه</span>
-      <span>${escapeHTML(item.reason)}</span>
-      <small>${escapeHTML(new Date(item.time).toLocaleString("fa-IR"))}</small>
+function renderLedger(items) {
+  const container = $("ledger");
+  if (!container) return;
+
+  if (!items || !items.length) {
+    container.innerHTML = "<p>تراکنشی وجود ندارد.</p>";
+    return;
+  }
+
+  container.innerHTML = items.map(item => `
+    <div class="admin-ledger-item">
+      <strong>${escapeHTML(item.username || "کاربر")}</strong>
+      <span>${escapeHTML(item.type)}</span>
+      <span>${rial(item.amount)}</span>
+      <span>موجودی: ${rial(item.balance_after)}</span>
+      <small>${escapeHTML(item.note || "")}</small>
+      <small>${item.created_at
+        ? new Date(item.created_at).toLocaleString("fa-IR")
+        : ""}</small>
     </div>
-  `).join("") || "<p>تراکنشی وجود ندارد.</p>";
+  `).join("");
 }
 
-function renderRounds() {
-  $("rounds").innerHTML = adminData.rounds.map(round => `
-    <div class="round-item">
-      <span>دور ${round.roundId}</span>
-      <strong>${Number(round.crashAt).toFixed(2)}x</strong>
-      <small>${escapeHTML(new Date(round.time).toLocaleString("fa-IR"))}</small>
+function renderRounds(items) {
+  const container = $("rounds");
+  if (!container) return;
+
+  if (!items || !items.length) {
+    container.innerHTML = "<p>هنوز دوری ثبت نشده است.</p>";
+    return;
+  }
+
+  container.innerHTML = items.map(round => `
+    <div class="admin-round-item">
+      <strong>دور ${escapeHTML(round.id)}</strong>
+      <span>وضعیت: ${escapeHTML(round.status)}</span>
+      <span>ضریب:
+        ${round.crash_point == null
+          ? "—"
+          : Number(round.crash_point).toFixed(2) + "x"}
+      </span>
+      <small>${round.created_at
+        ? new Date(round.created_at).toLocaleString("fa-IR")
+        : ""}</small>
     </div>
-  `).join("") || "<p>هنوز دوری ثبت نشده است.</p>";
+  `).join("");
 }
 
 async function loadData() {
-  adminData = await adminApi("/api/admin/data");
+  const data = await adminApi("/api/admin/data");
 
-  $("minCrash").value = adminData.settings.minCrash;
-  $("maxCrash").value = adminData.settings.maxCrash;
-  $("targetRound").value = adminData.currentRoundId + 1;
-  if (adminData.scheduledCrash) {
-    message("scheduledCrashStatus", `برنامه فعال: دور ${adminData.scheduledCrash.roundId} با ضریب ${Number(adminData.scheduledCrash.crashAt).toFixed(2)}x`);
-    $("targetRound").value = adminData.scheduledCrash.roundId;
-    $("targetCrash").value = adminData.scheduledCrash.crashAt;
-  } else {
-    message("scheduledCrashStatus", "در حال حاضر نتیجه‌ای برنامه‌ریزی نشده است.");
+  renderUsers(data.users);
+  renderLedger(data.ledger);
+  renderRounds(data.rounds);
+
+  if ($("minCrash")) {
+    $("minCrash").value = data.settings.minCrash;
   }
 
-  renderUsers();
-  renderLedger();
-  renderRounds();
+  if ($("maxCrash")) {
+    $("maxCrash").value = data.settings.maxCrash;
+  }
+
+  // اگر بخش آمار در HTML وجود داشته باشد، مقداردهی می‌شود.
+  const stats = data.stats || {};
+
+  const statUsers = $("statUsers");
+  const statBalance = $("statBalance");
+  const statRounds = $("statRounds");
+  const statOnline = $("statOnline");
+
+  if (statUsers) statUsers.textContent =
+    Number(stats.users || 0).toLocaleString("fa-IR");
+
+  if (statBalance) statBalance.textContent =
+    rial(stats.totalBalance);
+
+  if (statRounds) statRounds.textContent =
+    Number(stats.rounds || 0).toLocaleString("fa-IR");
+
+  if (statOnline) statOnline.textContent =
+    Number(stats.online || 0).toLocaleString("fa-IR");
 }
 
-$("adminLoginBtn").addEventListener("click", async () => {
+async function checkAdminLogin() {
   try {
-    await adminApi("/api/admin/login", "POST", {
-      username: $("adminUsername").value,
-      password: $("adminPassword").value
-    });
-
-    showPanel();
+    await adminApi("/api/admin/me");
+    showPanel(true);
     await loadData();
-    message("adminMessage", "");
-  } catch (error) {
-    message("adminMessage", error.message);
+  } catch {
+    showPanel(false);
   }
-});
+}
 
-$("searchUser").addEventListener("input", () => {
-  if (adminData) renderUsers();
-});
+// ورود مدیر
+if ($("adminLoginBtn")) {
+  $("adminLoginBtn").addEventListener("click", async () => {
+    const username = $("adminUsername")?.value.trim();
+    const password = $("adminPassword")?.value;
 
-$("changeCoinsBtn").addEventListener("click", async () => {
-  try {
-    const result = await adminApi("/api/admin/coins", "POST", {
-      username: $("coinUsername").value.trim(),
-      amount: Number($("coinAmount").value)
-    });
+    if (!username || !password) {
+      message("adminMessage", "نام کاربری و رمز عبور را وارد کنید.");
+      return;
+    }
 
-    message(
-      "coinMessage",
-      "موجودی جدید: " + result.user.coins + " سکه"
+    try {
+      await adminApi("/api/admin/login", {
+        method: "POST",
+        body: JSON.stringify({ username, password })
+      });
+
+      message("adminMessage", "ورود موفق بود.", true);
+      showPanel(true);
+      await loadData();
+    } catch (error) {
+      message("adminMessage", error.message);
+    }
+  });
+}
+
+// جست‌وجوی کاربر
+let searchTimeout;
+
+if ($("searchUser")) {
+  $("searchUser").addEventListener("input", () => {
+    clearTimeout(searchTimeout);
+
+    searchTimeout = setTimeout(async () => {
+      try {
+        const search = $("searchUser").value.trim();
+        const data = await adminApi(
+          "/api/admin/users?search=" + encodeURIComponent(search)
+        );
+
+        renderUsers(data.users);
+      } catch (error) {
+        message("coinMessage", error.message);
+      }
+    }, 300);
+  });
+}
+
+// افزایش یا کاهش موجودی ریالی
+if ($("changeCoinsBtn")) {
+  $("changeCoinsBtn").addEventListener("click", async () => {
+    const username = $("coinUsername")?.value.trim();
+    const amount = Number($("coinAmount")?.value);
+
+    if (!username) {
+      message("coinMessage", "نام کاربری را وارد کنید.");
+      return;
+    }
+
+    if (!Number.isSafeInteger(amount) || amount === 0) {
+      message("coinMessage", "مبلغ معتبر وارد کنید.");
+      return;
+    }
+
+    const user = adminUsers.find(
+      item => item.username.toLowerCase() === username.toLowerCase()
     );
-    await loadData();
-  } catch (error) {
-    message("coinMessage", error.message);
-  }
-});
 
-$("saveSettingsBtn").addEventListener("click", async () => {
-  try {
-    const result = await adminApi("/api/admin/settings", "POST", {
-      minCrash: Number($("minCrash").value),
-      maxCrash: Number($("maxCrash").value)
-    });
+    if (!user) {
+      message(
+        "coinMessage",
+        "کاربر در فهرست فعلی پیدا نشد. ابتدا جست‌وجو کنید."
+      );
+      return;
+    }
 
-    message(
-      "settingsMessage",
-      "تنظیمات ذخیره شد: " +
-      result.settings.minCrash + " تا " +
-      result.settings.maxCrash
-    );
-    await loadData();
-  } catch (error) {
-    message("settingsMessage", error.message);
-  }
-});
+    try {
+      const result = await adminApi("/api/admin/coins", {
+        method: "POST",
+        body: JSON.stringify({
+          userId: Number(user.id),
+          amount,
+          note: "تغییر موجودی توسط مدیر"
+        })
+      });
 
-$("saveScheduledCrashBtn").addEventListener("click", async () => {
-  try {
-    const result = await adminApi("/api/admin/schedule-crash", "POST", {
-      roundId: Number($("targetRound").value),
-      crashAt: Number($("targetCrash").value)
-    });
-    message("scheduledCrashMessage", `ثبت شد: دور ${result.scheduledCrash.roundId} با ضریب ${Number(result.scheduledCrash.crashAt).toFixed(2)}x`);
-    await loadData();
-  } catch (error) {
-    message("scheduledCrashMessage", error.message);
-  }
-});
+      message(
+        "coinMessage",
+        "موجودی جدید: " + rial(result.balance),
+        true
+      );
 
-$("clearScheduledCrashBtn").addEventListener("click", async () => {
-  try {
-    await adminApi("/api/admin/clear-scheduled-crash", "POST", {});
-    message("scheduledCrashMessage", "نتیجه برنامه‌ریزی‌شده لغو شد.");
-    $("targetCrash").value = "";
-    await loadData();
-  } catch (error) {
-    message("scheduledCrashMessage", error.message);
-  }
-});
+      await loadData();
+    } catch (error) {
+      message("coinMessage", error.message);
+    }
+  });
+}
 
-$("adminLogoutBtn").addEventListener("click", async () => {
-  try {
-    await adminApi("/api/admin/logout", "POST");
-    location.reload();
-  } catch (error) {
-    message("adminMessage", error.message);
-  }
-});
+// ذخیره تنظیمات ضرایب
+if ($("saveSettingsBtn")) {
+  $("saveSettingsBtn").addEventListener("click", async () => {
+    const minCrash = Number($("minCrash")?.value);
+    const maxCrash = Number($("maxCrash")?.value);
+
+    if (!Number.isFinite(minCrash) ||
+        !Number.isFinite(maxCrash) ||
+        minCrash < 1.01 ||
+        maxCrash <= minCrash ||
+        maxCrash > 1000) {
+      message("settingsMessage", "محدوده ضرایب معتبر نیست.");
+      return;
+    }
+
+    try {
+      await adminApi("/api/admin/settings", {
+        method: "POST",
+        body: JSON.stringify({ minCrash, maxCrash })
+      });
+
+      message("settingsMessage", "تنظیمات ذخیره شد.", true);
+    } catch (error) {
+      message("settingsMessage", error.message);
+    }
+  });
+}
+
+// خروج مدیر
+if ($("adminLogoutBtn")) {
+  $("adminLogoutBtn").addEventListener("click", async () => {
+    try {
+      await adminApi("/api/admin/logout", {
+        method: "POST"
+      });
+
+      showPanel(false);
+    } catch (error) {
+      message("adminMessage", error.message);
+    }
+  });
+}
+
+// شروع پنل
+checkAdminLogin();
