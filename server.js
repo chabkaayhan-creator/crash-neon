@@ -1,3 +1,4 @@
+
 require("dotenv").config();
 
 const express = require("express");
@@ -5,10 +6,15 @@ const session = require("express-session");
 const bcrypt = require("bcryptjs");
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
 
 const app = express();
 
 app.use(express.json());
+
+if (!process.env.SESSION_SECRET) {
+  throw new Error("SESSION_SECRET تنظیم نشده است.");
+}
 
 app.use(session({
   secret: process.env.SESSION_SECRET,
@@ -25,6 +31,7 @@ app.use(session({
 app.use(express.static(path.join(__dirname, "public")));
 
 const DB_FILE = path.join(__dirname, "db.json");
+const MIN_BET_RIAL = 100000;
 
 function loadDB() {
   try {
@@ -43,12 +50,58 @@ function loadDB() {
 }
 
 let db = loadDB();
-if (!db.settings) db.settings = { minCrash: 1.2, maxCrash: 5 };
-if (!Object.prototype.hasOwnProperty.call(db, "scheduledCrash")) db.scheduledCrash = null;
+
+if (!Array.isArray(db.users)) db.users = [];
+if (!Array.isArray(db.ledger)) db.ledger = [];
+if (!Array.isArray(db.rounds)) db.rounds = [];
+
+if (!db.settings) {
+  db.settings = { minCrash: 1.2, maxCrash: 5 };
+}
+
+if (!Object.prototype.hasOwnProperty.call(db, "scheduledCrash")) {
+  db.scheduledCrash = null;
+}
 
 function saveDB() {
   fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
 }
+
+// تبدیل یک‌باره موجودی‌های قدیمی به ریال
+function migrateToRial() {
+  if (db.currencyUnit === "rial") return;
+
+  if (db.currencyUnit) {
+    throw new Error("واحد پول پایگاه داده ناشناخته است.");
+  }
+
+  function convertOldAmount(value) {
+    const oldAmount = Number(value || 0);
+    const newAmount = oldAmount * 100000;
+
+    if (
+      !Number.isSafeInteger(oldAmount) ||
+      !Number.isSafeInteger(newAmount)
+    ) {
+      throw new Error("مقدار موجودی برای تبدیل معتبر نیست.");
+    }
+
+    return newAmount;
+  }
+
+  db.users.forEach(user => {
+    user.coins = convertOldAmount(user.coins);
+  });
+
+  db.ledger.forEach(item => {
+    item.amount = convertOldAmount(item.amount);
+  });
+
+  db.currencyUnit = "rial";
+  saveDB();
+}
+
+migrateToRial();
 
 let game = {
   phase: "waiting",
@@ -82,15 +135,21 @@ function getUser(req) {
 
 function requireLogin(req, res, next) {
   if (!getUser(req)) {
-    return res.status(401).json({ error: "ابتدا وارد حساب شو." });
+    return res.status(401).json({
+      error: "ابتدا وارد حساب شو."
+    });
   }
+
   next();
 }
 
 function requireAdmin(req, res, next) {
   if (!req.session.isAdmin) {
-    return res.status(401).json({ error: "دسترسی مدیر لازم است." });
+    return res.status(401).json({
+      error: "دسترسی مدیر لازم است."
+    });
   }
+
   next();
 }
 
@@ -127,6 +186,7 @@ function gameSnapshot(req) {
   };
 }
 
+// ثبت‌نام
 app.post("/api/register", async (req, res) => {
   try {
     const username = String(req.body.username || "").trim();
@@ -161,7 +221,7 @@ app.post("/api/register", async (req, res) => {
     const hash = await bcrypt.hash(password, 10);
 
     const user = {
-      id: require("crypto").randomUUID(),
+      id: crypto.randomUUID(),
       username,
       password: hash,
       coins: 0
@@ -174,10 +234,12 @@ app.post("/api/register", async (req, res) => {
 
     res.json({ user: publicUser(user) });
   } catch (error) {
+    console.error(error);
     res.status(500).json({ error: "خطا در ثبت‌نام." });
   }
 });
 
+// ورود کاربر
 app.post("/api/login", async (req, res) => {
   const username = String(req.body.username || "").trim();
   const password = String(req.body.password || "");
@@ -205,21 +267,25 @@ app.post("/api/login", async (req, res) => {
   });
 });
 
+// خروج کاربر
 app.post("/api/logout", (req, res) => {
   req.session.destroy(() => {
     res.json({ success: true });
   });
 });
 
+// اطلاعات حساب
 app.get("/api/me", (req, res) => {
   const user = getUser(req);
   res.json({ user: user ? publicUser(user) : null });
 });
 
+// وضعیت بازی
 app.get("/api/game", (req, res) => {
   res.json(gameSnapshot(req));
 });
 
+// ثبت شرط به ریال
 app.post("/api/bet", requireLogin, (req, res) => {
   if (game.phase !== "waiting") {
     return res.status(400).json({
@@ -228,10 +294,15 @@ app.post("/api/bet", requireLogin, (req, res) => {
   }
 
   const user = getUser(req);
-  const amount = Math.floor(Number(req.body.amount));
+  const amount = Number(req.body.amount);
 
-  if (!Number.isSafeInteger(amount) || amount < 1) {
-    return res.status(400).json({ error: "مبلغ شرط نامعتبر است." });
+  if (
+    !Number.isSafeInteger(amount) ||
+    amount < MIN_BET_RIAL
+  ) {
+    return res.status(400).json({
+      error: "حداقل مبلغ شرط ۱۰۰٬۰۰۰ ریال است."
+    });
   }
 
   if (game.bets[user.id]) {
@@ -241,7 +312,9 @@ app.post("/api/bet", requireLogin, (req, res) => {
   }
 
   if (user.coins < amount) {
-    return res.status(400).json({ error: "سکه کافی نداری." });
+    return res.status(400).json({
+      error: "موجودی ریالی کافی نداری."
+    });
   }
 
   user.coins -= amount;
@@ -261,6 +334,7 @@ app.post("/api/bet", requireLogin, (req, res) => {
   });
 });
 
+// برداشت جایزه به ریال
 app.post("/api/cashout", requireLogin, (req, res) => {
   if (game.phase !== "running") {
     return res.status(400).json({
@@ -295,6 +369,7 @@ app.post("/api/cashout", requireLogin, (req, res) => {
   });
 });
 
+// ورود مدیر
 app.post("/api/admin/login", async (req, res) => {
   const username = String(req.body.username || "");
   const password = String(req.body.password || "");
@@ -311,7 +386,9 @@ app.post("/api/admin/login", async (req, res) => {
 
   req.session.regenerate(error => {
     if (error) {
-      return res.status(500).json({ error: "خطا در ورود مدیر." });
+      return res.status(500).json({
+        error: "خطا در ورود مدیر."
+      });
     }
 
     req.session.isAdmin = true;
@@ -322,12 +399,14 @@ app.post("/api/admin/login", async (req, res) => {
   });
 });
 
+// خروج مدیر
 app.post("/api/admin/logout", requireAdmin, (req, res) => {
   req.session.destroy(() => {
     res.json({ success: true });
   });
 });
 
+// اطلاعات پنل مدیریت
 app.get("/api/admin/data", requireAdmin, (req, res) => {
   res.json({
     users: db.users.map(publicUser),
@@ -339,33 +418,52 @@ app.get("/api/admin/data", requireAdmin, (req, res) => {
   });
 });
 
+// برنامه‌ریزی نتیجه دور
 app.post("/api/admin/schedule-crash", requireAdmin, (req, res) => {
   const roundId = Number(req.body.roundId);
   const crashAt = Number(req.body.crashAt);
+
   if (!Number.isSafeInteger(roundId) || roundId <= game.roundId) {
-    return res.status(400).json({ error: "شماره دور باید از دور فعلی بزرگ‌تر باشد." });
+    return res.status(400).json({
+      error: "شماره دور باید از دور فعلی بزرگ‌تر باشد."
+    });
   }
+
   if (!Number.isFinite(crashAt) || crashAt < 1.01 || crashAt > 1000) {
-    return res.status(400).json({ error: "ضریب باید بین ۱٫۰۱ تا ۱۰۰۰ باشد." });
+    return res.status(400).json({
+      error: "ضریب باید بین ۱٫۰۱ تا ۱۰۰۰ باشد."
+    });
   }
-  db.scheduledCrash = { roundId, crashAt: Number(crashAt.toFixed(2)) };
+
+  db.scheduledCrash = {
+    roundId,
+    crashAt: Number(crashAt.toFixed(2))
+  };
+
   saveDB();
-  res.json({ success: true, scheduledCrash: db.scheduledCrash });
+
+  res.json({
+    success: true,
+    scheduledCrash: db.scheduledCrash
+  });
 });
 
+// لغو نتیجه برنامه‌ریزی‌شده
 app.post("/api/admin/clear-scheduled-crash", requireAdmin, (req, res) => {
   db.scheduledCrash = null;
   saveDB();
+
   res.json({ success: true });
 });
 
+// افزایش یا کاهش موجودی به ریال
 app.post("/api/admin/coins", requireAdmin, (req, res) => {
   const username = String(req.body.username || "").trim();
-  const amount = Math.floor(Number(req.body.amount));
+  const amount = Number(req.body.amount);
 
   if (!Number.isSafeInteger(amount) || amount === 0) {
     return res.status(400).json({
-      error: "مقدار سکه نامعتبر است."
+      error: "مبلغ ریالی نامعتبر است."
     });
   }
 
@@ -379,25 +477,34 @@ app.post("/api/admin/coins", requireAdmin, (req, res) => {
     });
   }
 
-  if (!Number.isSafeInteger(user.coins + amount) || user.coins + amount < 0) {
+  const newBalance = user.coins + amount;
+
+  if (
+    !Number.isSafeInteger(newBalance) ||
+    newBalance < 0
+  ) {
     return res.status(400).json({
       error: "موجودی کاربر کافی نیست یا مقدار بیش از حد است."
     });
   }
 
-  user.coins += amount;
+  user.coins = newBalance;
 
   addLedger(
     user.username,
     amount,
-    amount > 0 ? "شارژ توسط مدیر" : "کاهش سکه توسط مدیر"
+    amount > 0 ? "شارژ ریالی توسط مدیر" : "کاهش ریالی توسط مدیر"
   );
 
   saveDB();
 
-  res.json({ success: true, user: publicUser(user) });
+  res.json({
+    success: true,
+    user: publicUser(user)
+  });
 });
 
+// تنظیم ضرایب
 app.post("/api/admin/settings", requireAdmin, (req, res) => {
   const minCrash = Number(req.body.minCrash);
   const maxCrash = Number(req.body.maxCrash);
@@ -417,9 +524,13 @@ app.post("/api/admin/settings", requireAdmin, (req, res) => {
   db.settings = { minCrash, maxCrash };
   saveDB();
 
-  res.json({ success: true, settings: db.settings });
+  res.json({
+    success: true,
+    settings: db.settings
+  });
 });
 
+// شروع دور جدید
 function startRound() {
   game.roundId++;
   db.currentRoundId = game.roundId;
@@ -428,14 +539,20 @@ function startRound() {
   game.phase = "waiting";
   game.multiplier = 1;
   game.plannedCrash = null;
-  if (db.scheduledCrash && Number(db.scheduledCrash.roundId) === game.roundId) {
+
+  if (
+    db.scheduledCrash &&
+    Number(db.scheduledCrash.roundId) === game.roundId
+  ) {
     game.crashAt = Number(db.scheduledCrash.crashAt);
     game.plannedCrash = { ...db.scheduledCrash };
+
     db.scheduledCrash = null;
     saveDB();
   } else {
     game.crashAt = randomCrash();
   }
+
   game.startedAt = null;
   game.bets = {};
 
@@ -450,6 +567,7 @@ function startRound() {
       }
 
       const elapsed = (Date.now() - game.startedAt) / 1000;
+
       game.multiplier = Number(
         Math.exp(elapsed * 0.12).toFixed(2)
       );
@@ -469,6 +587,7 @@ function startRound() {
 
         db.rounds.unshift(result);
         db.rounds = db.rounds.slice(0, 500);
+
         saveDB();
 
         clearInterval(tick);
@@ -479,6 +598,7 @@ function startRound() {
   }, 5000);
 }
 
+// صفحه مدیریت
 app.get("/admin", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "admin.html"));
 });
