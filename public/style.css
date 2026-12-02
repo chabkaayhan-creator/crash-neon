@@ -227,3 +227,47 @@ footer {
     flex-direction: column;
   }
 }
+
+.rules-box {
+  display: block !important;
+  width: 100%;
+  margin-top: 20px;
+  background: #191923;
+  border: 1px solid #ff263f;
+  border-radius: 12px;
+  padding: 20px;
+  color: #fff;
+}
+
+.rules-box h3 {
+  color: #ff4055;
+}
+
+.rules-box details {
+  margin: 15px 0;
+}
+
+.rules-box summary {
+  color: #ff5265;
+  cursor: pointer;
+  font-weight: bold;
+  padding: 10px 0;
+}
+
+.rules-box p,
+.rules-box h4 {
+  line-height: 2;
+}
+
+.rules-box label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 15px;
+}
+
+.rules-box input[type="checkbox"] {
+  display: inline-block;
+  width: 20px;
+  margin: 0;
+}
