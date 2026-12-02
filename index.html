@@ -4,61 +4,137 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#09090d">
+  <meta name="description" content="CRASH NEON - بازی کراش با اعتبار مجازی">
   <title>CRASH NEON</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+
   <header class="topbar">
     <div class="logo">CRASH <span>NEON</span></div>
+
     <div id="account">
-      <span id="balance">۰ سکه</span>
+      <span id="balance">۰ ریال</span>
       <button id="logoutBtn" class="small hidden">خروج</button>
     </div>
   </header>
 
   <main class="container">
+
+    <!-- ورود و ثبت‌نام -->
     <section id="authPanel" class="panel auth">
-      <h2>ورود به بازی</h2>
-      <input id="username" placeholder="نام کاربری">
-      <input id="password" type="password" placeholder="رمز عبور">
+      <h2>ورود به CRASH NEON</h2>
+
+      <input
+        id="username"
+        type="text"
+        placeholder="نام کاربری"
+        autocomplete="username"
+        maxlength="24"
+      >
+
+      <input
+        id="password"
+        type="password"
+        placeholder="رمز عبور"
+        autocomplete="current-password"
+        maxlength="100"
+      >
+
       <div class="buttons">
         <button id="loginBtn">ورود</button>
         <button id="registerBtn" class="secondary">ثبت‌نام</button>
       </div>
-      <p id="authMessage" class="message"></p>
+
+      <p id="authMessage" class="message" aria-live="polite"></p>
     </section>
 
+    <!-- محیط بازی -->
     <section id="gamePanel" class="hidden">
+
       <div class="game panel">
         <div class="game-title">CRASH NEON</div>
+
         <div id="multiplier">1.00x</div>
-        <div id="gameStatus">در انتظار دور بعدی...</div>
-        <div id="plannedCrashNotice" class="message" aria-live="polite"></div>
+
+        <div id="gameStatus" aria-live="polite">
+          در انتظار دور بعدی...
+        </div>
+
+        <div id="plannedCrashNotice" class="message"></div>
+
         <div class="track">
           <div class="track-line"></div>
           <div class="rocket">🚀</div>
         </div>
       </div>
 
+      <!-- بخش شرط‌بندی -->
       <div class="panel bet-panel">
+
         <h3>شرط‌بندی</h3>
-        <label for="betAmount">مقدار سکه</label>
-        <input id="betAmount" type="number" min="1" step="1" value="10">
+
+        <label for="betAmount">مبلغ شرط (ریال)</label>
+
+        <input
+          id="betAmount"
+          type="number"
+          min="100000"
+          step="100000"
+          value="100000"
+          inputmode="numeric"
+        >
+
+        <div class="auto-cashout">
+          <label for="autoCashout">
+            برداشت خودکار (اختیاری)
+          </label>
+
+          <input
+            id="autoCashout"
+            type="number"
+            min="1.01"
+            max="1000"
+            step="0.01"
+            placeholder="مثلاً 2.00"
+          >
+
+          <small>
+            اگر ضریب به مقدار تعیین‌شده برسد، برداشت خودکار انجام می‌شود.
+          </small>
+        </div>
+
         <div class="buttons">
           <button id="betBtn">ثبت شرط</button>
-          <button id="cashoutBtn" class="cashout" disabled>برداشت سود</button>
+
+          <button
+            id="cashoutBtn"
+            class="cashout"
+            disabled
+          >
+            برداشت سود
+          </button>
         </div>
-        <p id="betMessage" class="message"></p>
+
+        <p id="betMessage" class="message" aria-live="polite"></p>
+
       </div>
 
+      <!-- تاریخچه -->
       <div class="panel">
         <h3>تاریخچه دورها</h3>
         <div id="history" class="history"></div>
       </div>
+
     </section>
   </main>
 
-  <footer>CRASH NEON · سکه‌ها مجازی و فاقد ارزش نقدی هستند.</footer>
+  <footer>
+    CRASH NEON · اعتبارها مجازی هستند و فاقد ارزش نقدی‌اند.
+  </footer>
+
   <script src="/app.js"></script>
+
 </body>
 </html>
