@@ -4,83 +4,400 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>مدیریت CRASH NEON</title>
+  <meta name="theme-color" content="#09090d">
+  <meta name="description" content="پنل مدیریت CRASH NEON">
+  <title>پنل مدیریت | CRASH NEON</title>
   <link rel="stylesheet" href="/style.css">
+
+  <style>
+    body {
+      background:
+        radial-gradient(circle at top, #351010 0, transparent 42%),
+        #09090d;
+    }
+
+    .admin-container {
+      width: min(1100px, 94%);
+      margin: 25px auto 60px;
+    }
+
+    .admin-heading {
+      margin-bottom: 22px;
+    }
+
+    .admin-heading h1 {
+      color: #ff5555;
+      font-size: 25px;
+      margin-bottom: 7px;
+    }
+
+    .admin-heading p {
+      color: #aaa;
+      margin: 0;
+    }
+
+    .admin-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .admin-card {
+      min-width: 0;
+      padding: 20px;
+      border: 1px solid #482020;
+      border-radius: 15px;
+      background: rgba(22, 12, 15, .96);
+      box-shadow: 0 8px 25px #0005;
+    }
+
+    .admin-card h2,
+    .admin-card h3 {
+      color: #ff6565;
+      margin-top: 0;
+    }
+
+    .admin-card input {
+      width: 100%;
+      box-sizing: border-box;
+      margin: 8px 0;
+    }
+
+    .admin-card label {
+      display: block;
+      margin-top: 10px;
+      color: #ddd;
+    }
+
+    .admin-card button {
+      margin-top: 10px;
+    }
+
+    .admin-card small {
+      display: block;
+      color: #aaa;
+      line-height: 1.9;
+      margin-top: 8px;
+    }
+
+    .admin-wide {
+      grid-column: 1 / -1;
+    }
+
+    .admin-section-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .admin-section-heading h2 {
+      margin: 0;
+    }
+
+    .admin-header-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .admin-status {
+      display: inline-block;
+      padding: 5px 10px;
+      border-radius: 20px;
+      color: #9dffb2;
+      background: #12321b;
+      font-size: 12px;
+    }
+
+    .admin-list {
+      display: grid;
+      gap: 9px;
+      margin-top: 14px;
+    }
+
+    .user-item,
+    .ledger-item,
+    .round-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 12px;
+      margin: 8px 0;
+      border: 1px solid #482020;
+      border-radius: 9px;
+      background: #190e11;
+      overflow-wrap: anywhere;
+    }
+
+    .ledger-item small,
+    .round-item small {
+      color: #aaa;
+    }
+
+    .message {
+      min-height: 22px;
+      color: #ff7777;
+    }
+
+    .secondary {
+      background: #393939 !important;
+    }
+
+    .secondary:hover {
+      background: #555 !important;
+    }
+
+    button:disabled {
+      opacity: .6;
+      cursor: wait;
+    }
+
+    #adminLogin {
+      max-width: 430px;
+      margin: 45px auto;
+    }
+
+    #adminLogin input {
+      width: 100%;
+      box-sizing: border-box;
+      margin: 9px 0;
+    }
+
+    #adminLogin button {
+      width: 100%;
+      margin-top: 10px;
+    }
+
+    #ledgerSearch {
+      width: 100%;
+      box-sizing: border-box;
+      margin: 10px 0;
+    }
+
+    @media (max-width: 700px) {
+      .admin-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .admin-wide {
+        grid-column: auto;
+      }
+
+      .admin-card {
+        padding: 15px;
+      }
+
+      .admin-heading h1 {
+        font-size: 21px;
+      }
+
+      .admin-section-heading {
+        align-items: flex-start;
+      }
+
+      .user-item,
+      .ledger-item,
+      .round-item {
+        align-items: flex-start;
+      }
+    }
+  </style>
 </head>
+
 <body>
   <header class="topbar">
     <div class="logo">CRASH <span>ADMIN</span></div>
     <a class="small" href="/">بازگشت به بازی</a>
   </header>
 
-  <main class="container">
+  <main class="admin-container">
+
     <section id="adminLogin" class="panel auth">
       <h2>ورود مدیر</h2>
-      <input id="adminUsername" placeholder="نام مدیر">
-      <input id="adminPassword" type="password" placeholder="رمز مدیر">
-      <button id="adminLoginBtn">ورود به پنل</button>
-      <p id="adminMessage" class="message"></p>
+      <p>برای دسترسی به امکانات مدیریتی وارد شوید.</p>
+
+      <input
+        id="adminUsername"
+        type="text"
+        placeholder="نام مدیر"
+        autocomplete="username"
+      >
+
+      <input
+        id="adminPassword"
+        type="password"
+        placeholder="رمز مدیر"
+        autocomplete="current-password"
+      >
+
+      <button id="adminLoginBtn" type="button">
+        ورود به پنل مدیریت
+      </button>
+
+      <p id="adminMessage" class="message" role="alert"></p>
     </section>
 
     <section id="adminPanel" class="hidden">
-      <div class="panel">
-        <div class="row">
-          <h2>مدیریت کاربران</h2>
-          <button id="adminLogoutBtn" class="small secondary">خروج مدیر</button>
+
+      <div class="admin-heading">
+        <div class="admin-section-heading">
+          <div>
+            <h1>داشبورد مدیریت</h1>
+            <p>مدیریت کاربران، موجودی‌ها و اطلاعات بازی</p>
+          </div>
+
+          <div class="admin-header-actions">
+            <span class="admin-status">پنل مدیریت</span>
+            <button
+              id="adminLogoutBtn"
+              class="small secondary"
+              type="button">
+              خروج مدیر
+            </button>
+          </div>
         </div>
-        <input id="searchUser" placeholder="جست‌وجوی نام کاربری">
-        <div id="usersList"></div>
       </div>
 
-      <div class="panel">
-        <h3>تغییر موجودی ریالی کاربر</h3>
-        <input id="coinUsername" placeholder="نام کاربری">
-        <input
-          id="coinAmount"
-          type="number"
-          step="100000"
-          placeholder="مبلغ ریالی؛ مثبت یا منفی"
-        >
-        <small>هر واحد موجودی فعلی معادل ۱۰۰٬۰۰۰ ریال است.</small>
-        <button id="changeCoinsBtn">ثبت تغییر موجودی</button>
-        <p id="coinMessage" class="message"></p>
-      </div>
+      <div class="admin-grid">
 
-      <div class="panel">
-        <h3>تنظیم ضرایب دورهای آینده</h3>
-        <label>حداقل ضریب</label>
-        <input id="minCrash" type="number" min="1.01" max="999" step="0.01">
-        <label>حداکثر ضریب</label>
-        <input id="maxCrash" type="number" min="1.02" max="1000" step="0.01">
-        <button id="saveSettingsBtn">ذخیره تنظیمات</button>
-        <p id="settingsMessage" class="message"></p>
-        <small>این تنظیمات فقط برای دورهایی که هنوز شروع نشده‌اند اعمال می‌شود.</small>
-      </div>
+        <section class="admin-card admin-wide">
+          <h2>مدیریت کاربران</h2>
 
-      <div class="panel">
-        <h3>تعیین نتیجه از پیش اعلام‌شده</h3>
-        <label>شماره دور آینده</label>
-        <input id="targetRound" type="number" min="1" placeholder="مثلاً 30">
-        <label>ضریب سقوط</label>
-        <input id="targetCrash" type="number" min="1.01" max="1000" step="0.01" placeholder="مثلاً 6">
-        <button id="saveScheduledCrashBtn">ثبت و اعلام عمومی</button>
-        <button id="clearScheduledCrashBtn" class="secondary">لغو برنامه</button>
-        <p id="scheduledCrashMessage" class="message"></p>
-        <small>نتیجه برنامه‌ریزی‌شده باید پیش از شروع شرط‌بندی به همه بازیکنان اعلام شود.</small>
-      </div>
+          <input
+            id="searchUser"
+            type="search"
+            placeholder="جست‌وجوی نام کاربری"
+          >
 
-      <div class="panel">
-        <h3>دفتر تراکنش‌ها</h3>
-        <div id="ledger"></div>
-      </div>
+          <div id="usersList" class="admin-list">
+            <p>در انتظار دریافت اطلاعات...</p>
+          </div>
+        </section>
 
-      <div class="panel">
-        <h3>نتایج دورها</h3>
-        <div id="rounds"></div>
+        <section class="admin-card">
+          <h3>تغییر موجودی ریالی کاربر</h3>
+
+          <label for="coinUsername">نام کاربری</label>
+          <input
+            id="coinUsername"
+            type="text"
+            placeholder="نام کاربری"
+          >
+
+          <label for="coinAmount">مبلغ تغییر موجودی</label>
+          <input
+            id="coinAmount"
+            type="number"
+            step="100000"
+            placeholder="مبلغ ریالی؛ مثبت یا منفی"
+          >
+
+          <small>
+            مبلغ مثبت برای افزایش و مبلغ منفی برای کاهش موجودی است.
+            هر واحد موجودی فعلی معادل ۱۰۰٬۰۰۰ ریال است.
+          </small>
+
+          <button id="changeCoinsBtn" type="button">
+            ثبت تغییر موجودی
+          </button>
+
+          <p id="coinMessage" class="message" role="status"></p>
+        </section>
+
+        <section class="admin-card">
+          <h3>تنظیم ضرایب دورهای آینده</h3>
+
+          <label for="minCrash">حداقل ضریب</label>
+          <input
+            id="minCrash"
+            type="number"
+            min="1.01"
+            max="999"
+            step="0.01"
+          >
+
+          <label for="maxCrash">حداکثر ضریب</label>
+          <input
+            id="maxCrash"
+            type="number"
+            min="1.02"
+            max="1000"
+            step="0.01"
+          >
+
+          <button id="saveSettingsBtn" type="button">
+            ذخیره تنظیمات
+          </button>
+
+          <p id="settingsMessage" class="message" role="status"></p>
+
+          <small>
+            این تنظیمات برای دورهایی اعمال می‌شود که هنوز شروع نشده‌اند.
+          </small>
+        </section>
+
+        <section class="admin-card admin-wide">
+          <h3>تعیین نتیجه از پیش اعلام‌شده</h3>
+
+          <label for="targetRound">شماره دور آینده</label>
+          <input
+            id="targetRound"
+            type="number"
+            min="1"
+            placeholder="مثلاً 30"
+          >
+
+          <label for="targetCrash">ضریب سقوط</label>
+          <input
+            id="targetCrash"
+            type="number"
+            min="1.01"
+            max="1000"
+            step="0.01"
+            placeholder="مثلاً 6"
+          >
+
+          <button id="saveScheduledCrashBtn" type="button">
+            ثبت برنامه
+          </button>
+
+          <button
+            id="clearScheduledCrashBtn"
+            class="secondary"
+            type="button">
+            لغو برنامه
+          </button>
+
+          <p
+            id="scheduledCrashMessage"
+            class="message"
+            role="status">
+          </p>
+
+          <small>
+            نتیجه برنامه‌ریزی‌شده باید پیش از شروع شرط‌بندی به همه بازیکنان اعلام شود.
+          </small>
+        </section>
+
+        <section class="admin-card admin-wide">
+          <h3>دفتر تراکنش‌ها</h3>
+          <div id="ledger"></div>
+        </section>
+
+        <section class="admin-card admin-wide">
+          <h3>نتایج دورها</h3>
+          <div id="rounds"></div>
+        </section>
+
       </div>
     </section>
+
   </main>
 
-  <script src="/admin.js"></script>
+  <script src="/admin.js" defer></script>
 </body>
 </html>
