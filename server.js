@@ -33,6 +33,28 @@ app.use(express.static(path.join(__dirname, "public")));
 const DB_FILE = path.join(__dirname, "db.json");
 const MIN_BET_RIAL = 100000;
 
+// سیستم شمارش کاربران آنلاین
+const onlineUsers = new Map();
+const ONLINE_TIMEOUT_MS = 45000;
+
+function getOnlineCount() {
+  const cutoff = Date.now() - ONLINE_TIMEOUT_MS;
+
+  for (const [userId, lastSeen] of onlineUsers) {
+    if (lastSeen < cutoff) {
+      onlineUsers.delete(userId);
+    }
+  }
+
+  return onlineUsers.size;
+}
+
+function markUserOnline(user) {
+  if (user) {
+    onlineUsers.set(user.id, Date.now());
+  }
+}
+
 function loadDB() {
   try {
     return JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
@@ -173,6 +195,10 @@ function publicUser(user) {
 
 function gameSnapshot(req) {
   const user = getUser(req);
+
+  // به‌روزرسانی وضعیت آنلاین کاربر
+  markUserOnline(user);
+
   const myBet = user ? game.bets[user.id] || null : null;
 
   return {
@@ -182,6 +208,7 @@ function gameSnapshot(req) {
     user: user ? publicUser(user) : null,
     myBet,
     history: game.history.slice(0, 15),
+    onlineCount: getOnlineCount(),
     scheduledCrash: db.scheduledCrash || game.plannedCrash || null
   };
 }
@@ -269,6 +296,12 @@ app.post("/api/login", async (req, res) => {
 
 // خروج کاربر
 app.post("/api/logout", (req, res) => {
+  const user = getUser(req);
+
+  if (user) {
+    onlineUsers.delete(user.id);
+  }
+
   req.session.destroy(() => {
     res.json({ success: true });
   });
