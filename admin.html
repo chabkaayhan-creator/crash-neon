@@ -4,78 +4,170 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#09090d">
   <title>مدیریت CRASH NEON</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+
   <header class="topbar">
     <div class="logo">CRASH <span>ADMIN</span></div>
     <a class="small" href="/">بازگشت به بازی</a>
   </header>
 
   <main class="container">
+
+    <!-- ورود مدیر -->
     <section id="adminLogin" class="panel auth">
       <h2>ورود مدیر</h2>
-      <input id="adminUsername" placeholder="نام مدیر">
-      <input id="adminPassword" type="password" placeholder="رمز مدیر">
+
+      <input
+        id="adminUsername"
+        type="text"
+        placeholder="نام مدیر"
+        autocomplete="username"
+      >
+
+      <input
+        id="adminPassword"
+        type="password"
+        placeholder="رمز مدیر"
+        autocomplete="current-password"
+      >
+
       <button id="adminLoginBtn">ورود به پنل</button>
-      <p id="adminMessage" class="message"></p>
+
+      <p id="adminMessage" class="message" aria-live="polite"></p>
     </section>
 
+    <!-- پنل مدیریت -->
     <section id="adminPanel" class="hidden">
+
+      <!-- کاربران -->
       <div class="panel">
         <div class="row">
           <h2>مدیریت کاربران</h2>
-          <button id="adminLogoutBtn" class="small secondary">خروج مدیر</button>
+          <button id="adminLogoutBtn" class="small secondary">
+            خروج مدیر
+          </button>
         </div>
-        <input id="searchUser" placeholder="جست‌وجوی نام کاربری">
+
+        <input
+          id="searchUser"
+          type="search"
+          placeholder="جست‌وجوی نام کاربری"
+        >
+
         <div id="usersList"></div>
       </div>
 
+      <!-- موجودی -->
       <div class="panel">
         <h3>تغییر موجودی کاربر</h3>
-        <input id="coinUsername" placeholder="نام کاربری">
-        <input id="coinAmount" type="number" placeholder="مقدار سکه؛ مثبت یا منفی">
-        <button id="changeCoinsBtn">ثبت تغییر موجودی</button>
-        <p id="coinMessage" class="message"></p>
+
+        <label for="coinUsername">نام کاربری</label>
+        <input
+          id="coinUsername"
+          type="text"
+          placeholder="نام کاربری"
+        >
+
+        <label for="coinAmount">مبلغ به ریال</label>
+        <input
+          id="coinAmount"
+          type="number"
+          step="1"
+          placeholder="مبلغ مثبت یا منفی"
+          inputmode="numeric"
+        >
+
+        <button id="changeCoinsBtn">
+          ثبت تغییر موجودی
+        </button>
+
+        <p id="coinMessage" class="message" aria-live="polite"></p>
       </div>
 
+      <!-- تنظیمات بازی -->
       <div class="panel">
         <h3>تنظیم ضرایب دورهای آینده</h3>
-        <label>حداقل ضریب</label>
-        <input id="minCrash" type="number" min="1.01" max="999" step="0.01">
-        <label>حداکثر ضریب</label>
-        <input id="maxCrash" type="number" min="1.02" max="1000" step="0.01">
-        <button id="saveSettingsBtn">ذخیره تنظیمات</button>
-        <p id="settingsMessage" class="message"></p>
-        <small>این تنظیمات فقط برای دورهایی که هنوز شروع نشده‌اند اعمال می‌شود.</small>
+
+        <label for="minCrash">حداقل ضریب</label>
+        <input
+          id="minCrash"
+          type="number"
+          min="1.01"
+          max="999"
+          step="0.01"
+        >
+
+        <label for="maxCrash">حداکثر ضریب</label>
+        <input
+          id="maxCrash"
+          type="number"
+          min="1.02"
+          max="1000"
+          step="0.01"
+        >
+
+        <button id="saveSettingsBtn">
+          ذخیره تنظیمات
+        </button>
+
+        <p id="settingsMessage" class="message" aria-live="polite"></p>
+
+        <small>
+          تنظیمات فقط روی دورهایی که هنوز شروع نشده‌اند اعمال می‌شوند.
+        </small>
       </div>
 
+      <!-- آمار -->
       <div class="panel">
-        <h3>تعیین نتیجه از پیش اعلام‌شده</h3>
-        <p id="scheduledCrashStatus" class="message"></p>
-        <label for="targetRound">شماره دور آینده</label>
-        <input id="targetRound" type="number" min="1" step="1" placeholder="مثلاً ۲۰">
-        <label for="targetCrash">ضریب سقوط</label>
-        <input id="targetCrash" type="number" min="1.01" max="1000" step="0.01" placeholder="مثلاً ۶">
-        <button id="saveScheduledCrashBtn">ثبت نتیجه و اعلام عمومی</button>
-        <button id="clearScheduledCrashBtn" class="secondary">لغو نتیجه برنامه‌ریزی‌شده</button>
-        <p id="scheduledCrashMessage" class="message"></p>
-        <small>نتیجه برنامه‌ریزی‌شده در صفحه بازی به همه کاربران اعلام می‌شود و تا پیش از شروع دور قابل لغو است.</small>
+        <h3>آمار کلی بازی</h3>
+
+        <div class="stats">
+          <div class="stat-item">
+            <span>تعداد کاربران</span>
+            <strong id="statUsers">۰</strong>
+          </div>
+
+          <div class="stat-item">
+            <span>مجموع موجودی</span>
+            <strong id="statBalance">۰ ریال</strong>
+          </div>
+
+          <div class="stat-item">
+            <span>تعداد دورها</span>
+            <strong id="statRounds">۰</strong>
+          </div>
+
+          <div class="stat-item">
+            <span>کاربران آنلاین</span>
+            <strong id="statOnline">۰</strong>
+          </div>
+        </div>
       </div>
 
+      <!-- تراکنش‌ها -->
       <div class="panel">
         <h3>دفتر تراکنش‌ها</h3>
         <div id="ledger"></div>
       </div>
 
+      <!-- تاریخچه -->
       <div class="panel">
         <h3>نتایج دورها</h3>
         <div id="rounds"></div>
       </div>
+
     </section>
   </main>
 
+  <footer>
+    CRASH NEON · پنل مدیریت
+  </footer>
+
   <script src="/admin.js"></script>
+
 </body>
 </html>
