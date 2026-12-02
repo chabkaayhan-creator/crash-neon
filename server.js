@@ -6,6 +6,7 @@ const session = require("express-session");
 const PgSession = require("connect-pg-simple")(session);
 const bcrypt = require("bcryptjs");
 const crypto = require("crypto");
+const path = require("path");
 const { Pool } = require("pg");
 
 const app = express();
@@ -14,12 +15,15 @@ const PORT = Number(process.env.PORT) || 5000;
 if (!process.env.DATABASE_URL) {
   throw new Error("DATABASE_URL تنظیم نشده است.");
 }
+
 if (!process.env.SESSION_SECRET) {
   throw new Error("SESSION_SECRET تنظیم نشده است.");
 }
+
 if (!process.env.ADMIN_USERNAME || !process.env.ADMIN_PASSWORD) {
   throw new Error("ADMIN_USERNAME یا ADMIN_PASSWORD تنظیم نشده است.");
 }
+
 if (process.env.ADMIN_PASSWORD.length < 8) {
   throw new Error("رمز مدیر باید حداقل ۸ کاراکتر باشد.");
 }
@@ -47,12 +51,16 @@ app.use(session({
   cookie: {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: "auto",
     maxAge: 7 * 24 * 60 * 60 * 1000
   }
 }));
 
-app.use(express.static("public"));
+app.use(express.static(path.join(__dirname, "public")));
+
+app.get("/admin", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "admin.html"));
+});
 
 const MIN_BET = 100000;
 const WAIT_TIME = 5000;
@@ -68,10 +76,18 @@ let game = {
   serverSeed: null
 };
 
-let adminPasswordHash;
+let adminPasswordHash = null;
 let gameLoopBusy = false;
+let nextRoundScheduled = false;
 
 const loginAttempts = new Map();
+
+class AppError extends Error {
+  constructor(message, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
 
 function rateLimit(key, max = 10) {
   const now = Date.now();
@@ -108,17 +124,32 @@ function asyncRoute(handler) {
   };
 }
 
+function regenerateSession(req) {
+  return new Promise((resolve, reject) => {
+    req.session.regenerate(error => {
+      if (error) reject(error);
+      else resolve();
+    });
+  });
+}
+
 function requireUser(req, res, next) {
   if (!req.session.userId) {
-    return res.status(401).json({ error: "ابتدا وارد حساب شوید." });
+    return res.status(401).json({
+      error: "ابتدا وارد حساب شوید."
+    });
   }
+
   next();
 }
 
 function requireAdmin(req, res, next) {
   if (!req.session.isAdmin) {
-    return res.status(401).json({ error: "دسترسی مدیر لازم است." });
+    return res.status(401).json({
+      error: "دسترسی مدیر لازم است."
+    });
   }
+
   next();
 }
 
@@ -127,7 +158,9 @@ async function transaction(callback) {
 
   try {
     await client.query("BEGIN");
+
     const result = await callback(client);
+
     await client.query("COMMIT");
     return result;
   } catch (error) {
@@ -137,6 +170,8 @@ async function transaction(callback) {
     client.release();
   }
 }
+
+/* ساخت جدول‌ها بدون حذف اطلاعات قبلی */
 
 async function initializeDatabase() {
   await pool.query(`
@@ -199,11 +234,11 @@ async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS idx_rounds_created ON rounds(created_at DESC);
   `);
 
-  // اگر سرور هنگام بازی خاموش شده باشد،
-  // شرط‌های فعال به حساب کاربران برمی‌گردند.
+  // بازگشت شرط‌های فعال دورهای نیمه‌تمام هنگام خاموشی سرور
   await transaction(async client => {
     const unfinished = await client.query(`
-      SELECT id FROM rounds
+      SELECT id
+      FROM rounds
       WHERE status IN ('waiting', 'running')
       FOR UPDATE
     `);
@@ -224,28 +259,30 @@ async function initializeDatabase() {
           RETURNING username, balance
         `, [bet.amount, bet.user_id]);
 
-        if (updated.rowCount) {
-          await client.query(`
-            UPDATE bets SET status = 'refunded'
-            WHERE id = $1
-          `, [bet.id]);
+        if (!updated.rowCount) continue;
 
-          await client.query(`
-            INSERT INTO ledger
-            (user_id, username, type, amount, balance_after, note)
-            VALUES ($1, $2, 'refund', $3, $4, $5)
-          `, [
-            bet.user_id,
-            updated.rows[0].username,
-            bet.amount,
-            updated.rows[0].balance,
-            "بازگشت شرط به دلیل توقف سرور"
-          ]);
-        }
+        await client.query(`
+          UPDATE bets
+          SET status = 'refunded'
+          WHERE id = $1
+        `, [bet.id]);
+
+        await client.query(`
+          INSERT INTO ledger
+          (user_id, username, type, amount, balance_after, note)
+          VALUES ($1, $2, 'refund', $3, $4, $5)
+        `, [
+          bet.user_id,
+          updated.rows[0].username,
+          bet.amount,
+          updated.rows[0].balance,
+          "بازگشت شرط به دلیل توقف سرور"
+        ]);
       }
 
       await client.query(`
-        UPDATE rounds SET status = 'cancelled', ended_at = NOW()
+        UPDATE rounds
+        SET status = 'cancelled', ended_at = NOW()
         WHERE id = $1
       `, [round.id]);
     }
@@ -259,16 +296,22 @@ async function initializeDatabase() {
   console.log("Neon database connected successfully.");
 }
 
+/* تنظیمات */
+
 async function getSettings() {
-  const result = await pool.query(
-    "SELECT min_crash, max_crash FROM app_settings WHERE id = 1"
-  );
+  const result = await pool.query(`
+    SELECT min_crash, max_crash
+    FROM app_settings
+    WHERE id = 1
+  `);
 
   return {
     minCrash: Number(result.rows[0].min_crash),
     maxCrash: Number(result.rows[0].max_crash)
   };
 }
+
+/* تاریخچه */
 
 async function getHistory() {
   const result = await pool.query(`
@@ -284,6 +327,8 @@ async function getHistory() {
     multiplier: Number(row.crash_point)
   }));
 }
+
+/* شرط کاربر */
 
 async function getMyBet(userId) {
   if (!game.roundId) return null;
@@ -311,6 +356,8 @@ async function getMyBet(userId) {
     payout: Number(bet.payout)
   };
 }
+
+/* اطلاعات بازی */
 
 async function gameSnapshot(userId = null) {
   const history = await getHistory();
@@ -342,6 +389,8 @@ async function gameSnapshot(userId = null) {
   };
 }
 
+/* محاسبه ضریب */
+
 function calculateCrashPoint(seed, min, max) {
   const hash = crypto
     .createHmac("sha256", seed)
@@ -352,13 +401,26 @@ function calculateCrashPoint(seed, min, max) {
   const fraction = number / 281474976710656;
 
   const result = min + fraction * (max - min);
-  return Math.max(1, Math.floor(result * 100) / 100);
+
+  return Math.max(
+    1,
+    Math.floor(result * 100) / 100
+  );
 }
 
+/* شروع دور */
+
 async function startRound() {
+  if (game.phase === "waiting" || game.phase === "running") {
+    return;
+  }
+
   const settings = await getSettings();
+
   const seed = crypto.randomBytes(32).toString("hex");
-  const seedHash = crypto.createHash("sha256")
+
+  const seedHash = crypto
+    .createHash("sha256")
     .update(seed)
     .digest("hex");
 
@@ -385,27 +447,56 @@ async function startRound() {
   };
 
   setTimeout(() => {
-    beginRound().catch(console.error);
+    beginRound().catch(error => {
+      console.error("Begin round error:", error);
+    });
   }, WAIT_TIME);
 }
+
+/* آغاز پرواز */
 
 async function beginRound() {
   if (!game.roundId || game.phase !== "waiting") return;
 
-  game.phase = "running";
-  game.startedAt = Date.now();
-
-  await pool.query(`
+  const result = await pool.query(`
     UPDATE rounds
     SET status = 'running', started_at = NOW()
-    WHERE id = $1
+    WHERE id = $1 AND status = 'waiting'
   `, [game.roundId]);
+
+  if (!result.rowCount) return;
+
+  game.phase = "running";
+  game.startedAt = Date.now();
+  game.multiplier = 1;
 }
+
+/* برداشت امن سود */
 
 async function cashoutBet(betId, userId, multiplier) {
   return transaction(async client => {
+    // ابتدا قفل دور؛ برداشت و انفجار نمی‌توانند هم‌زمان تأیید شوند
+    const roundResult = await client.query(`
+      SELECT id, status, crash_point
+      FROM rounds
+      WHERE id = $1
+      FOR UPDATE
+    `, [game.roundId]);
+
+    if (!roundResult.rowCount) return null;
+
+    const round = roundResult.rows[0];
+
+    if (
+      round.status !== "running" ||
+      multiplier >= Number(round.crash_point)
+    ) {
+      return null;
+    }
+
     const betResult = await client.query(`
-      SELECT * FROM bets
+      SELECT *
+      FROM bets
       WHERE id = $1 AND user_id = $2
       FOR UPDATE
     `, [betId, userId]);
@@ -414,11 +505,20 @@ async function cashoutBet(betId, userId, multiplier) {
 
     const bet = betResult.rows[0];
 
-    if (bet.status !== "active") return null;
+    if (
+      bet.status !== "active" ||
+      Number(bet.round_id) !== Number(round.id)
+    ) {
+      return null;
+    }
 
     const payout = Math.floor(
       Number(bet.amount) * multiplier
     );
+
+    if (!Number.isSafeInteger(payout) || payout < 0) {
+      throw new AppError("مبلغ برداشت معتبر نیست.");
+    }
 
     const userResult = await client.query(`
       UPDATE users
@@ -457,38 +557,81 @@ async function cashoutBet(betId, userId, multiplier) {
   });
 }
 
+/* پایان دور و ثبت باخت شرط‌های باقی‌مانده */
+
 async function finishRound() {
   const roundId = game.roundId;
   const seed = game.serverSeed;
 
-  await pool.query(`
-    UPDATE rounds
-    SET status = 'crashed',
-        ended_at = NOW(),
-        server_seed = $1
-    WHERE id = $2
-  `, [seed, roundId]);
+  if (!roundId) return;
+
+  await transaction(async client => {
+    const roundResult = await client.query(`
+      SELECT id, status
+      FROM rounds
+      WHERE id = $1
+      FOR UPDATE
+    `, [roundId]);
+
+    if (!roundResult.rowCount) return;
+
+    if (roundResult.rows[0].status !== "running") return;
+
+    await client.query(`
+      UPDATE rounds
+      SET status = 'crashed',
+          ended_at = NOW(),
+          server_seed = $1
+      WHERE id = $2
+    `, [seed, roundId]);
+
+    await client.query(`
+      UPDATE bets
+      SET status = 'lost'
+      WHERE round_id = $1
+        AND status = 'active'
+    `, [roundId]);
+  });
 
   game.phase = "crashed";
+  game.multiplier = Number(game.crashAt);
 
-  setTimeout(() => {
-    startRound().catch(console.error);
-  }, WAIT_TIME);
+  if (!nextRoundScheduled) {
+    nextRoundScheduled = true;
+
+    setTimeout(async () => {
+      try {
+        await startRound();
+      } catch (error) {
+        console.error("Next round error:", error);
+      } finally {
+        nextRoundScheduled = false;
+      }
+    }, WAIT_TIME);
+  }
 }
+
+/* حلقه بازی */
 
 async function gameTick() {
   if (gameLoopBusy) return;
+
   gameLoopBusy = true;
 
   try {
     if (game.phase !== "running" || !game.startedAt) return;
 
     const elapsed = Date.now() - game.startedAt;
-    const multiplier = Math.exp(elapsed * 0.00006);
+    const rawMultiplier = Math.exp(elapsed * 0.00006);
 
-    game.multiplier = Number(multiplier.toFixed(2));
+    game.multiplier = Number(rawMultiplier.toFixed(2));
 
-    // پردازش برداشت خودکار کاربران
+    // ابتدا انفجار بررسی می‌شود؛ بعد از انفجار هیچ برداشت خودکاری مجاز نیست
+    if (rawMultiplier >= game.crashAt) {
+      await finishRound();
+      return;
+    }
+
     const autoBets = await pool.query(`
       SELECT id, user_id, auto_cashout
       FROM bets
@@ -496,7 +639,12 @@ async function gameTick() {
         AND status = 'active'
         AND auto_cashout IS NOT NULL
         AND auto_cashout <= $2
-    `, [game.roundId, game.multiplier]);
+        AND auto_cashout < $3
+    `, [
+      game.roundId,
+      game.multiplier,
+      game.crashAt
+    ]);
 
     for (const bet of autoBets.rows) {
       await cashoutBet(
@@ -505,10 +653,6 @@ async function gameTick() {
         Number(bet.auto_cashout)
       );
     }
-
-    if (game.multiplier >= game.crashAt) {
-      await finishRound();
-    }
   } catch (error) {
     console.error("Game loop error:", error);
   } finally {
@@ -516,8 +660,17 @@ async function gameTick() {
   }
 }
 
-// ثبت‌نام
+/* ثبت‌نام */
+
 app.post("/api/register", asyncRoute(async (req, res) => {
+  const key = `register:${req.ip}`;
+
+  if (!rateLimit(key, 5)) {
+    return res.status(429).json({
+      error: "تعداد ثبت‌نام‌ها زیاد است. بعداً دوباره امتحان کنید."
+    });
+  }
+
   const username = cleanUsername(req.body.username);
   const password = String(req.body.password || "");
 
@@ -537,10 +690,12 @@ app.post("/api/register", asyncRoute(async (req, res) => {
 
   try {
     const result = await pool.query(`
-      INSERT INTO users (username, password_hash, balance)
-      VALUES ($1, $2, 0)
+      INSERT INTO users (username, password_hash, balance, last_seen)
+      VALUES ($1, $2, 0, NOW())
       RETURNING id, username, balance
     `, [username, passwordHash]);
+
+    await regenerateSession(req);
 
     req.session.userId = Number(result.rows[0].id);
 
@@ -559,29 +714,34 @@ app.post("/api/register", asyncRoute(async (req, res) => {
         error: "این نام کاربری قبلاً ثبت شده است."
       });
     }
+
     throw error;
   }
 }));
 
-// ورود کاربر
+/* ورود کاربر */
+
 app.post("/api/login", asyncRoute(async (req, res) => {
   const username = cleanUsername(req.body.username);
   const password = String(req.body.password || "");
   const key = `user:${req.ip}`;
 
-  if (!rateLimit(key)) {
+  if (!rateLimit(key, 10)) {
     return res.status(429).json({
       error: "تعداد تلاش‌ها زیاد است. بعداً دوباره امتحان کنید."
     });
   }
 
-  const result = await pool.query(
-    "SELECT id, username, password_hash, balance FROM users WHERE username = $1",
-    [username]
-  );
+  const result = await pool.query(`
+    SELECT id, username, password_hash, balance
+    FROM users
+    WHERE username = $1
+  `, [username]);
 
-  if (!result.rowCount ||
-      !(await bcrypt.compare(password, result.rows[0].password_hash))) {
+  if (
+    !result.rowCount ||
+    !(await bcrypt.compare(password, result.rows[0].password_hash))
+  ) {
     return res.status(401).json({
       error: "نام کاربری یا رمز عبور اشتباه است."
     });
@@ -589,16 +749,15 @@ app.post("/api/login", asyncRoute(async (req, res) => {
 
   const user = result.rows[0];
 
-  await new Promise((resolve, reject) => {
-    req.session.regenerate(error => error ? reject(error) : resolve());
-  });
+  await regenerateSession(req);
 
   req.session.userId = Number(user.id);
 
-  await pool.query(
-    "UPDATE users SET last_seen = NOW() WHERE id = $1",
-    [user.id]
-  );
+  await pool.query(`
+    UPDATE users
+    SET last_seen = NOW()
+    WHERE id = $1
+  `, [user.id]);
 
   res.json({
     success: true,
@@ -611,20 +770,34 @@ app.post("/api/login", asyncRoute(async (req, res) => {
   });
 }));
 
+/* خروج کاربر */
+
 app.post("/api/logout", (req, res) => {
-  req.session.destroy(() => {
+  req.session.destroy(error => {
+    if (error) {
+      return res.status(500).json({
+        error: "خروج از حساب انجام نشد."
+      });
+    }
+
+    res.clearCookie("connect.sid");
     res.json({ success: true });
   });
 });
 
+/* اطلاعات حساب */
+
 app.get("/api/me", requireUser, asyncRoute(async (req, res) => {
-  const result = await pool.query(
-    "SELECT id, username, balance FROM users WHERE id = $1",
-    [req.session.userId]
-  );
+  const result = await pool.query(`
+    SELECT id, username, balance
+    FROM users
+    WHERE id = $1
+  `, [req.session.userId]);
 
   if (!result.rowCount) {
-    return res.status(401).json({ error: "حساب کاربری پیدا نشد." });
+    return res.status(401).json({
+      error: "حساب کاربری پیدا نشد."
+    });
   }
 
   const user = result.rows[0];
@@ -640,15 +813,22 @@ app.get("/api/me", requireUser, asyncRoute(async (req, res) => {
   });
 }));
 
+/* اطلاعات بازی */
+
 app.get("/api/game", asyncRoute(async (req, res) => {
-  res.json(await gameSnapshot(req.session.userId || null));
+  res.json(
+    await gameSnapshot(req.session.userId || null)
+  );
 }));
 
+/* آنلاین بودن کاربر */
+
 app.post("/api/heartbeat", requireUser, asyncRoute(async (req, res) => {
-  await pool.query(
-    "UPDATE users SET last_seen = NOW() WHERE id = $1",
-    [req.session.userId]
-  );
+  await pool.query(`
+    UPDATE users
+    SET last_seen = NOW()
+    WHERE id = $1
+  `, [req.session.userId]);
 
   res.json({ success: true });
 }));
@@ -660,13 +840,17 @@ app.get("/api/online-users", asyncRoute(async (req, res) => {
     WHERE last_seen > NOW() - INTERVAL '45 seconds'
   `);
 
-  res.json({ count: Number(result.rows[0].count) });
+  res.json({
+    count: Number(result.rows[0].count)
+  });
 }));
 
-// ثبت شرط
+/* ثبت شرط */
+
 app.post("/api/bet", requireUser, asyncRoute(async (req, res) => {
   const amount = Number(req.body.amount);
   const userId = req.session.userId;
+  const roundId = game.roundId;
 
   if (!validAmount(amount)) {
     return res.status(400).json({
@@ -674,13 +858,38 @@ app.post("/api/bet", requireUser, asyncRoute(async (req, res) => {
     });
   }
 
-  if (game.phase !== "waiting" || !game.roundId) {
+  if (game.phase !== "waiting" || !roundId) {
     return res.status(400).json({
       error: "در حال حاضر امکان ثبت شرط وجود ندارد."
     });
   }
 
+  const autoCashout = Number(req.body.autoCashout);
+
+  const validAuto = Number.isFinite(autoCashout) &&
+    autoCashout >= 1.01 &&
+    autoCashout <= 1000
+    ? autoCashout
+    : null;
+
   const result = await transaction(async client => {
+    // قفل دور از ثبت شرط هم‌زمان با شروع بازی جلوگیری می‌کند
+    const roundResult = await client.query(`
+      SELECT id, status
+      FROM rounds
+      WHERE id = $1
+      FOR UPDATE
+    `, [roundId]);
+
+    if (
+      !roundResult.rowCount ||
+      roundResult.rows[0].status !== "waiting" ||
+      game.phase !== "waiting" ||
+      game.roundId !== roundId
+    ) {
+      throw new AppError("مهلت ثبت شرط این دور تمام شده است.");
+    }
+
     const userResult = await client.query(`
       SELECT id, username, balance
       FROM users
@@ -689,24 +898,25 @@ app.post("/api/bet", requireUser, asyncRoute(async (req, res) => {
     `, [userId]);
 
     if (!userResult.rowCount) {
-      throw new Error("حساب کاربری پیدا نشد.");
+      throw new AppError("حساب کاربری پیدا نشد.", 404);
     }
 
     const user = userResult.rows[0];
 
     if (Number(user.balance) < amount) {
-      throw new Error("موجودی ریالی کافی نیست.");
+      throw new AppError("موجودی ریالی کافی نیست.");
     }
 
     const existing = await client.query(`
-      SELECT id FROM bets
-      WHERE round_id = $1 AND user_id = $2
-        AND status IN ('active', 'cashed_out')
+      SELECT id
+      FROM bets
+      WHERE round_id = $1
+        AND user_id = $2
       LIMIT 1
-    `, [game.roundId, userId]);
+    `, [roundId, userId]);
 
     if (existing.rowCount) {
-      throw new Error("برای این دور قبلاً شرط ثبت کرده‌اید.");
+      throw new AppError("برای این دور قبلاً شرط ثبت کرده‌اید.");
     }
 
     const updated = await client.query(`
@@ -716,18 +926,12 @@ app.post("/api/bet", requireUser, asyncRoute(async (req, res) => {
       RETURNING balance
     `, [amount, userId]);
 
-    const autoCashout = Number(req.body.autoCashout);
-    const validAuto = Number.isFinite(autoCashout) &&
-      autoCashout >= 1.01 && autoCashout <= 1000
-      ? autoCashout
-      : null;
-
     const bet = await client.query(`
       INSERT INTO bets
       (round_id, user_id, amount, status, auto_cashout)
       VALUES ($1, $2, $3, 'active', $4)
       RETURNING id
-    `, [game.roundId, userId, amount, validAuto]);
+    `, [roundId, userId, amount, validAuto]);
 
     await client.query(`
       INSERT INTO ledger
@@ -754,14 +958,16 @@ app.post("/api/bet", requireUser, asyncRoute(async (req, res) => {
   });
 }));
 
-// برداشت
+/* برداشت دستی */
+
 app.post("/api/cashout", requireUser, asyncRoute(async (req, res) => {
-  if (game.phase !== "running") {
+  if (game.phase !== "running" || !game.roundId) {
     return res.status(400).json({
       error: "در حال حاضر امکان برداشت وجود ندارد."
     });
   }
 
+  const roundId = game.roundId;
   const multiplier = game.multiplier;
 
   if (multiplier >= game.crashAt) {
@@ -771,10 +977,14 @@ app.post("/api/cashout", requireUser, asyncRoute(async (req, res) => {
   }
 
   const bet = await pool.query(`
-    SELECT id FROM bets
-    WHERE round_id = $1 AND user_id = $2 AND status = 'active'
-    ORDER BY id DESC LIMIT 1
-  `, [game.roundId, req.session.userId]);
+    SELECT id
+    FROM bets
+    WHERE round_id = $1
+      AND user_id = $2
+      AND status = 'active'
+    ORDER BY id DESC
+    LIMIT 1
+  `, [roundId, req.session.userId]);
 
   if (!bet.rowCount) {
     return res.status(400).json({
@@ -790,7 +1000,7 @@ app.post("/api/cashout", requireUser, asyncRoute(async (req, res) => {
 
   if (!result) {
     return res.status(400).json({
-      error: "این شرط قبلاً برداشت شده یا معتبر نیست."
+      error: "این شرط قبلاً برداشت شده یا دور به پایان رسیده است."
     });
   }
 
@@ -802,7 +1012,8 @@ app.post("/api/cashout", requireUser, asyncRoute(async (req, res) => {
   });
 }));
 
-// ورود مدیر
+/* ورود مدیر */
+
 app.post("/api/admin/login", asyncRoute(async (req, res) => {
   const key = `admin:${req.ip}`;
 
@@ -815,7 +1026,8 @@ app.post("/api/admin/login", asyncRoute(async (req, res) => {
   const username = String(req.body.username || "");
   const password = String(req.body.password || "");
 
-  const valid = username === process.env.ADMIN_USERNAME &&
+  const valid =
+    username === process.env.ADMIN_USERNAME &&
     await bcrypt.compare(password, adminPasswordHash);
 
   if (!valid) {
@@ -824,9 +1036,7 @@ app.post("/api/admin/login", asyncRoute(async (req, res) => {
     });
   }
 
-  await new Promise((resolve, reject) => {
-    req.session.regenerate(error => error ? reject(error) : resolve());
-  });
+  await regenerateSession(req);
 
   req.session.isAdmin = true;
 
@@ -834,64 +1044,103 @@ app.post("/api/admin/login", asyncRoute(async (req, res) => {
 }));
 
 app.get("/api/admin/me", requireAdmin, (req, res) => {
-  res.json({ loggedIn: true, isAdmin: true });
+  res.json({
+    loggedIn: true,
+    isAdmin: true
+  });
 });
 
 app.post("/api/admin/logout", requireAdmin, (req, res) => {
-  req.session.destroy(() => {
+  req.session.destroy(error => {
+    if (error) {
+      return res.status(500).json({
+        error: "خروج مدیر انجام نشد."
+      });
+    }
+
+    res.clearCookie("connect.sid");
     res.json({ success: true });
   });
 });
 
-// اطلاعات داشبورد مدیر
+/* اطلاعات داشبورد مدیر */
+
 app.get("/api/admin/data", requireAdmin, asyncRoute(async (req, res) => {
-  const [users, ledger, rounds, stats, settings, online] = await Promise.all([
-    pool.query(`
-      SELECT id, username, balance, created_at, last_seen
-      FROM users ORDER BY id DESC LIMIT 200
-    `),
-    pool.query(`
-      SELECT * FROM ledger
-      ORDER BY id DESC LIMIT 100
-    `),
-    pool.query(`
-      SELECT id, status, crash_point, created_at, ended_at
-      FROM rounds ORDER BY id DESC LIMIT 50
-    `),
-    pool.query(`
-      SELECT
-        (SELECT COUNT(*) FROM users) AS users,
-        (SELECT COALESCE(SUM(balance), 0) FROM users) AS total_balance,
-        (SELECT COUNT(*) FROM rounds WHERE status = 'crashed') AS rounds
-    `),
-    getSettings(),
-    pool.query(`
-      SELECT COUNT(*) AS count
-      FROM users
-      WHERE last_seen > NOW() - INTERVAL '45 seconds'
-    `)
-  ]);
+  const [users, ledger, rounds, stats, settings, online] =
+    await Promise.all([
+      pool.query(`
+        SELECT id, username, balance, created_at, last_seen
+        FROM users
+        ORDER BY id DESC
+        LIMIT 200
+      `),
+
+      pool.query(`
+        SELECT id, user_id, username, type, amount,
+               balance_after, note, created_at
+        FROM ledger
+        ORDER BY id DESC
+        LIMIT 100
+      `),
+
+      pool.query(`
+        SELECT id, status, crash_point, created_at, ended_at
+        FROM rounds
+        ORDER BY id DESC
+        LIMIT 50
+      `),
+
+      pool.query(`
+        SELECT
+          (SELECT COUNT(*) FROM users) AS users,
+          (SELECT COALESCE(SUM(balance), 0) FROM users) AS total_balance,
+          (SELECT COUNT(*) FROM rounds WHERE status = 'crashed') AS rounds
+      `),
+
+      getSettings(),
+
+      pool.query(`
+        SELECT COUNT(*) AS count
+        FROM users
+        WHERE last_seen > NOW() - INTERVAL '45 seconds'
+      `)
+    ]);
 
   res.json({
-    users: users.rows.map(u => ({
-      ...u,
-      id: Number(u.id),
-      coins: Number(u.balance),
-      balance: Number(u.balance)
+    users: users.rows.map(user => ({
+      ...user,
+      id: Number(user.id),
+      coins: Number(user.balance),
+      balance: Number(user.balance)
     })),
-    ledger: ledger.rows,
-    rounds: rounds.rows,
+
+    ledger: ledger.rows.map(item => ({
+      ...item,
+      id: Number(item.id),
+      user_id: item.user_id === null ? null : Number(item.user_id),
+      amount: Number(item.amount),
+      balance_after: Number(item.balance_after)
+    })),
+
+    rounds: rounds.rows.map(round => ({
+      ...round,
+      id: Number(round.id),
+      crash_point: Number(round.crash_point)
+    })),
+
     stats: {
       users: Number(stats.rows[0].users),
       totalBalance: Number(stats.rows[0].total_balance),
       rounds: Number(stats.rows[0].rounds),
       online: Number(online.rows[0].count)
     },
+
     settings
   });
 }));
 
-// جست‌وجوی کاربران
+/* جست‌وجوی کاربران */
+
 app.get("/api/admin/users", requireAdmin, asyncRoute(async (req, res) => {
   const search = `%${String(req.query.search || "").trim()}%`;
 
@@ -904,23 +1153,31 @@ app.get("/api/admin/users", requireAdmin, asyncRoute(async (req, res) => {
   `, [search]);
 
   res.json({
-    users: result.rows.map(u => ({
-      ...u,
-      id: Number(u.id),
-      coins: Number(u.balance),
-      balance: Number(u.balance)
+    users: result.rows.map(user => ({
+      ...user,
+      id: Number(user.id),
+      coins: Number(user.balance),
+      balance: Number(user.balance)
     }))
   });
 }));
 
-// افزایش یا کاهش موجودی ریالی
+/* افزایش یا کاهش موجودی ریالی */
+
 app.post("/api/admin/coins", requireAdmin, asyncRoute(async (req, res) => {
   const userId = Number(req.body.userId);
   const amount = Number(req.body.amount);
-  const note = String(req.body.note || "تغییر موجودی توسط مدیر").slice(0, 200);
 
-  if (!Number.isSafeInteger(userId) || userId < 1 ||
-      !Number.isSafeInteger(amount) || amount === 0) {
+  const note = String(
+    req.body.note || "تغییر موجودی توسط مدیر"
+  ).slice(0, 200);
+
+  if (
+    !Number.isSafeInteger(userId) ||
+    userId < 1 ||
+    !Number.isSafeInteger(amount) ||
+    amount === 0
+  ) {
     return res.status(400).json({
       error: "شناسه کاربر یا مبلغ معتبر نیست."
     });
@@ -929,21 +1186,29 @@ app.post("/api/admin/coins", requireAdmin, asyncRoute(async (req, res) => {
   const result = await transaction(async client => {
     const user = await client.query(`
       SELECT id, username, balance
-      FROM users WHERE id = $1
+      FROM users
+      WHERE id = $1
       FOR UPDATE
     `, [userId]);
 
-    if (!user.rowCount) throw new Error("کاربر پیدا نشد.");
+    if (!user.rowCount) {
+      throw new AppError("کاربر پیدا نشد.", 404);
+    }
 
     const newBalance = Number(user.rows[0].balance) + amount;
 
-    if (!Number.isSafeInteger(newBalance) || newBalance < 0) {
-      throw new Error("موجودی نمی‌تواند منفی شود.");
+    if (
+      !Number.isSafeInteger(newBalance) ||
+      newBalance < 0
+    ) {
+      throw new AppError("موجودی نمی‌تواند منفی شود.");
     }
 
     const updated = await client.query(`
-      UPDATE users SET balance = $1
-      WHERE id = $2 RETURNING balance
+      UPDATE users
+      SET balance = $1
+      WHERE id = $2
+      RETURNING balance
     `, [newBalance, userId]);
 
     await client.query(`
@@ -961,19 +1226,25 @@ app.post("/api/admin/coins", requireAdmin, asyncRoute(async (req, res) => {
     return Number(updated.rows[0].balance);
   });
 
-  res.json({ success: true, balance: result });
+  res.json({
+    success: true,
+    balance: result
+  });
 }));
 
-// تنظیم حداقل و حداکثر ضریب
+/* تنظیم ضرایب */
+
 app.post("/api/admin/settings", requireAdmin, asyncRoute(async (req, res) => {
   const minCrash = Number(req.body.minCrash);
   const maxCrash = Number(req.body.maxCrash);
 
-  if (!Number.isFinite(minCrash) ||
-      !Number.isFinite(maxCrash) ||
-      minCrash < 1.01 ||
-      maxCrash <= minCrash ||
-      maxCrash > 1000) {
+  if (
+    !Number.isFinite(minCrash) ||
+    !Number.isFinite(maxCrash) ||
+    minCrash < 1.01 ||
+    maxCrash <= minCrash ||
+    maxCrash > 1000
+  ) {
     return res.status(400).json({
       error: "محدوده ضرایب معتبر نیست."
     });
@@ -981,34 +1252,51 @@ app.post("/api/admin/settings", requireAdmin, asyncRoute(async (req, res) => {
 
   await pool.query(`
     UPDATE app_settings
-    SET min_crash = $1, max_crash = $2
+    SET min_crash = $1,
+        max_crash = $2
     WHERE id = 1
   `, [minCrash, maxCrash]);
 
-  res.json({ success: true });
+  res.json({
+    success: true,
+    settings: {
+      minCrash,
+      maxCrash
+    }
+  });
 }));
 
-// خطاهای سرور
+/* پاسخ خطا */
+
 app.use((err, req, res, next) => {
   console.error("Server error:", err);
 
-  if (res.headersSent) return next(err);
+  if (res.headersSent) {
+    return next(err);
+  }
 
-  const message = err.message || "خطای داخلی سرور";
+  if (err instanceof AppError) {
+    return res.status(err.status).json({
+      error: err.message
+    });
+  }
 
   res.status(500).json({
-    error: message
+    error: "خطای داخلی سرور. لطفاً دوباره تلاش کنید."
   });
 });
 
-// شروع برنامه پس از اتصال موفق دیتابیس
+/* راه‌اندازی */
+
 async function startServer() {
   await initializeDatabase();
 
   await startRound();
 
   setInterval(() => {
-    gameTick().catch(console.error);
+    gameTick().catch(error => {
+      console.error("Game tick error:", error);
+    });
   }, ROUND_INTERVAL);
 
   app.listen(PORT, "0.0.0.0", () => {
