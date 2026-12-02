@@ -4,6 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#09090d">
   <title>CRASH NEON</title>
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -19,8 +20,8 @@
   <main class="container">
     <section id="authPanel" class="panel auth">
       <h2>ورود به بازی</h2>
-      <input id="username" placeholder="نام کاربری">
-      <input id="password" type="password" placeholder="رمز عبور">
+      <input id="username" placeholder="نام کاربری" autocomplete="username">
+      <input id="password" type="password" placeholder="رمز عبور" autocomplete="current-password">
 
       <div class="buttons">
         <button id="loginBtn">ورود</button>
@@ -74,9 +75,101 @@
         <div class="game-title">CRASH NEON</div>
         <div id="multiplier">1.00x</div>
         <div id="gameStatus">در انتظار دور بعدی...</div>
+
         <div class="track">
           <div class="track-line"></div>
-          <div class="rocket">🚀</div>
+
+          <div class="rocket" aria-label="موشک بازی">
+            <svg class="rocket-art"
+                 viewBox="0 0 120 80"
+                 xmlns="http://www.w3.org/2000/svg"
+                 role="img"
+                 aria-label="موشک نئونی قرمز">
+
+              <defs>
+                <linearGradient id="rocketBody" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#ffffff"/>
+                  <stop offset="35%" stop-color="#ffb8c1"/>
+                  <stop offset="70%" stop-color="#ff263f"/>
+                  <stop offset="100%" stop-color="#8c071d"/>
+                </linearGradient>
+
+                <linearGradient id="rocketFin" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#ff6478"/>
+                  <stop offset="100%" stop-color="#8c071d"/>
+                </linearGradient>
+
+                <linearGradient id="rocketFlame" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#ff263f"/>
+                  <stop offset="45%" stop-color="#ff8a00"/>
+                  <stop offset="100%" stop-color="#fff6a0"/>
+                </linearGradient>
+
+                <radialGradient id="rocketGlass">
+                  <stop offset="0%" stop-color="#b9f5ff"/>
+                  <stop offset="70%" stop-color="#16a4dc"/>
+                  <stop offset="100%" stop-color="#063e70"/>
+                </radialGradient>
+
+                <filter id="rocketGlow" x="-80%" y="-80%" width="260%" height="260%">
+                  <feGaussianBlur stdDeviation="3" result="blur"/>
+                  <feMerge>
+                    <feMergeNode in="blur"/>
+                    <feMergeNode in="SourceGraphic"/>
+                  </feMerge>
+                </filter>
+              </defs>
+
+              <g class="rocket-flame" filter="url(#rocketGlow)">
+                <path d="M22 37 C8 25 3 39 0 40 C8 47 12 54 22 45 Z"
+                      fill="url(#rocketFlame)"/>
+                <path d="M22 39 C12 34 10 41 5 41 C12 46 16 45 22 42 Z"
+                      fill="#fff4b0"/>
+              </g>
+
+              <g class="rocket-body">
+                <path d="M35 25 L20 13 L16 37 L31 42 Z"
+                      fill="url(#rocketFin)"
+                      stroke="#ff9baa"
+                      stroke-width="1.5"/>
+
+                <path d="M35 51 L20 66 L16 42 L31 37 Z"
+                      fill="url(#rocketFin)"
+                      stroke="#ff9baa"
+                      stroke-width="1.5"/>
+
+                <path d="M29 40 C40 15 67 7 104 10 C101 44 75 65 29 40 Z"
+                      fill="url(#rocketBody)"
+                      stroke="#ffd2d8"
+                      stroke-width="1.5"
+                      filter="url(#rocketGlow)"/>
+
+                <path d="M45 34 C60 19 79 15 96 14"
+                      fill="none"
+                      stroke="#ffffff"
+                      stroke-width="2"
+                      opacity=".65"
+                      stroke-linecap="round"/>
+
+                <circle cx="70" cy="30" r="10"
+                        fill="#74172a"
+                        stroke="#ffdce1"
+                        stroke-width="2"/>
+
+                <circle cx="70" cy="30" r="6.5"
+                        fill="url(#rocketGlass)"/>
+
+                <path d="M66 27 Q69 23 73 27"
+                      fill="none"
+                      stroke="#ffffff"
+                      stroke-width="2"
+                      opacity=".8"/>
+
+                <path d="M100 13 L109 8 L105 21 Z"
+                      fill="#ff5265"/>
+              </g>
+            </svg>
+          </div>
         </div>
       </div>
 
