@@ -1,13 +1,10 @@
 
 const $ = id => document.getElementById(id);
 
-const RIAL_PER_COIN = 100000;
-
 let adminData = null;
 
 function rial(value) {
-  return (Number(value || 0) * RIAL_PER_COIN)
-    .toLocaleString("fa-IR") + " ریال";
+  return Number(value || 0).toLocaleString("fa-IR") + " ریال";
 }
 
 async function adminApi(url, method = "GET", data) {
@@ -18,11 +15,7 @@ async function adminApi(url, method = "GET", data) {
   });
 
   const result = await response.json().catch(() => ({}));
-
-  if (!response.ok) {
-    throw new Error(result.error || "خطا");
-  }
-
+  if (!response.ok) throw new Error(result.error || "خطا");
   return result;
 }
 
@@ -123,7 +116,6 @@ async function loadData() {
   renderScheduledCrash();
 }
 
-// ورود مدیر
 $("adminLoginBtn").addEventListener("click", async () => {
   try {
     await adminApi("/api/admin/login", "POST", {
@@ -133,38 +125,28 @@ $("adminLoginBtn").addEventListener("click", async () => {
 
     showPanel();
     await loadData();
-
     message("adminMessage", "");
   } catch (error) {
     message("adminMessage", error.message);
   }
 });
 
-// جست‌وجوی کاربران
 $("searchUser").addEventListener("input", () => {
   if (adminData) renderUsers();
 });
 
-// تغییر موجودی با ریال
+// ارسال مستقیم مبلغ ریالی به سرور
 $("changeCoinsBtn").addEventListener("click", async () => {
   try {
-    const amountRial = Number($("coinAmount").value);
+    const amount = Number($("coinAmount").value);
 
-    if (
-      !Number.isSafeInteger(amountRial) ||
-      amountRial === 0 ||
-      amountRial % RIAL_PER_COIN !== 0
-    ) {
-      throw new Error(
-        "مبلغ باید غیرصفر و مضربی از ۱۰۰٬۰۰۰ ریال باشد."
-      );
+    if (!Number.isSafeInteger(amount) || amount === 0) {
+      throw new Error("مبلغ ریالی معتبر وارد کن.");
     }
-
-    const amountCoins = amountRial / RIAL_PER_COIN;
 
     const result = await adminApi("/api/admin/coins", "POST", {
       username: $("coinUsername").value.trim(),
-      amount: amountCoins
+      amount
     });
 
     message(
@@ -173,14 +155,12 @@ $("changeCoinsBtn").addEventListener("click", async () => {
     );
 
     $("coinAmount").value = "";
-
     await loadData();
   } catch (error) {
     message("coinMessage", error.message);
   }
 });
 
-// تنظیم ضرایب
 $("saveSettingsBtn").addEventListener("click", async () => {
   try {
     const result = await adminApi("/api/admin/settings", "POST", {
@@ -201,7 +181,6 @@ $("saveSettingsBtn").addEventListener("click", async () => {
   }
 });
 
-// تعیین نتیجه برنامه‌ریزی‌شده
 $("saveScheduledCrashBtn").addEventListener("click", async () => {
   try {
     const roundId = Number($("targetRound").value);
@@ -231,7 +210,6 @@ $("saveScheduledCrashBtn").addEventListener("click", async () => {
   }
 });
 
-// لغو برنامه
 $("clearScheduledCrashBtn").addEventListener("click", async () => {
   try {
     await adminApi("/api/admin/clear-scheduled-crash", "POST");
@@ -247,7 +225,6 @@ $("clearScheduledCrashBtn").addEventListener("click", async () => {
   }
 });
 
-// خروج مدیر
 $("adminLogoutBtn").addEventListener("click", async () => {
   try {
     await adminApi("/api/admin/logout", "POST");
