@@ -7,6 +7,7 @@ let lastPhase = null;
 
 let refreshing = false;
 let refreshTimer = null;
+let onlineTimer = null;
 
 const rocket = document.querySelector(".rocket");
 const track = document.querySelector(".track");
@@ -265,7 +266,8 @@ async function api(url, method = "GET", data) {
   const response = await fetch(url, {
     method,
     headers: { "Content-Type": "application/json" },
-    body: data ? JSON.stringify(data) : undefined
+    body: data ? JSON.stringify(data) : undefined,
+    cache: "no-store"
   });
 
   const result = await response.json().catch(() => ({}));
@@ -280,6 +282,37 @@ async function api(url, method = "GET", data) {
 function showMessage(id, message) {
   const element = $(id);
   if (element) element.textContent = message;
+}
+
+/* شمارش کاربران آنلاین */
+
+async function refreshOnlineCount() {
+  try {
+    const result = loggedIn
+      ? await api("/api/heartbeat", "POST")
+      : await api("/api/online-users");
+
+    const countElement = $("onlineCount");
+
+    if (countElement) {
+      countElement.textContent =
+        Number(result.count || 0).toLocaleString("fa-IR");
+    }
+  } catch (error) {
+    // خطای موقت شمارنده نباید بازی را متوقف کند.
+  }
+}
+
+function startOnlineCounter() {
+  refreshOnlineCount();
+
+  if (onlineTimer) {
+    clearInterval(onlineTimer);
+  }
+
+  onlineTimer = setInterval(() => {
+    refreshOnlineCount();
+  }, 10000);
 }
 
 /* وضعیت ورود */
@@ -505,6 +538,7 @@ $("loginBtn").addEventListener("click", async () => {
 
     setLoggedIn(result.user);
     showMessage("authMessage", "");
+    refreshOnlineCount();
     refresh();
 
   } catch (error) {
@@ -518,14 +552,6 @@ $("registerBtn").addEventListener("click", async () => {
   enableSound();
   playClickSound();
 
-  if (!$("acceptRules").checked) {
-    showMessage(
-      "authMessage",
-      "برای ثبت‌نام باید قوانین را بپذیرید."
-    );
-    return;
-  }
-
   try {
     const result = await api("/api/register", "POST", {
       username: $("username").value,
@@ -534,6 +560,7 @@ $("registerBtn").addEventListener("click", async () => {
 
     setLoggedIn(result.user);
     showMessage("authMessage", "حساب ساخته شد!");
+    refreshOnlineCount();
     refresh();
 
   } catch (error) {
@@ -553,6 +580,7 @@ $("logoutBtn").addEventListener("click", async () => {
     stopEngineSound();
 
     showMessage("authMessage", "از حساب خارج شدی");
+    refreshOnlineCount();
     refresh();
 
   } catch (error) {
@@ -632,7 +660,10 @@ window.addEventListener("resize", () => {
 /* تغییر تب */
 
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) refresh();
+  if (!document.hidden) {
+    refresh();
+    refreshOnlineCount();
+  }
 });
 
 /* شروع بازی */
@@ -647,6 +678,7 @@ async function init() {
     setLoggedIn(null);
   }
 
+  startOnlineCounter();
   refresh();
 }
 
