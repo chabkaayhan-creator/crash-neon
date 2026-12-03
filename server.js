@@ -27,6 +27,9 @@ if (ADMIN_PASSWORD.length < 8) {
 
 app.set("trust proxy", 1);
 app.use(express.json({ limit: "20kb" }));
+app.get("/health", (req, res) => {
+  res.status(200).json({ status: "ok" });
+});
 
 const pool = new Pool({
   connectionString: DATABASE_URL,
