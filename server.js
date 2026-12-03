@@ -135,7 +135,7 @@ async function initializeDatabase() {
       payout BIGINT NOT NULL DEFAULT 0,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    CREATE TABLE IF NOT EXISTS app_settings (
+       CREATE TABLE IF NOT EXISTS app_settings (
       key VARCHAR(100) PRIMARY KEY,
       value TEXT NOT NULL
     );
@@ -151,6 +151,13 @@ async function initializeDatabase() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
 
+    ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS email VARCHAR(254);
+
+    CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique
+    ON users (LOWER(email))
+    WHERE email IS NOT NULL;
+  `);
     CREATE INDEX IF NOT EXISTS idx_bets_round
       ON bets(round_id);
 
