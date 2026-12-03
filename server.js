@@ -1010,6 +1010,7 @@ app.get("/api/admin/data", requireAdmin, async (req, res) => {
       LIMIT 50
     `);
 
+   const settings = await getGameSettings(); 
     const stats = await pool.query(`
       SELECT
         (SELECT COUNT(*) FROM users) AS users,
@@ -1036,12 +1037,16 @@ app.get("/api/admin/data", requireAdmin, async (req, res) => {
         id: Number(r.id),
         crash_point: Number(r.crash_point)
       })),
-      stats: {
-        users: Number(stats.rows[0].users),
-        balance: Number(stats.rows[0].balance),
-        rounds: Number(stats.rows[0].rounds),
-        online: Number(stats.rows[0].online)
-      }
+     stats: {
+  users: Number(stats.rows[0].users),
+  balance: Number(stats.rows[0].balance),
+  rounds: Number(stats.rows[0].rounds),
+  online: Number(stats.rows[0].online)
+},
+settings: {
+  minCrash: settings.minCrash,
+  maxCrash: settings.maxCrash
+}
     });
   } catch (error) {
     console.error(error);
