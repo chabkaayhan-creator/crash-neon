@@ -329,6 +329,14 @@ function setLoggedIn(user) {
       ? rial(user.balance ?? user.coins ?? 0)
       : "۰ ریال";
   }
+
+  if (!loggedIn) {
+    const betBtn = $("betBtn");
+    const cashoutBtn = $("cashoutBtn");
+
+    if (betBtn) betBtn.disabled = true;
+    if (cashoutBtn) cashoutBtn.disabled = true;
+  }
 }
 
 /* موقعیت موشک */
@@ -470,16 +478,26 @@ async function refresh() {
     const data = await api("/api/game");
     latestGame = data;
 
-    if (data.balance === null || data.balance === undefined) {
-      setLoggedIn(null);
-    } else {
-      if (!loggedIn) {
-        setLoggedIn({ balance: data.balance });
-      } else {
-        const balance = $("balance");
-        if (balance) balance.textContent = rial(data.balance);
+    /*
+      نکته امنیتی:
+      پاسخ /api/game مجوز ورود نیست.
+      فقط کاربری که از /api/me یا ورود موفق
+      تأیید شده باشد می‌تواند پنل بازی را ببیند.
+    */
 
-        if (currentUser) currentUser.balance = data.balance;
+    if (!loggedIn || !currentUser) {
+      setLoggedIn(null);
+      return;
+    }
+
+    /* به‌روزرسانی موجودی کاربر واردشده */
+
+    if (data.balance !== null && data.balance !== undefined) {
+      currentUser.balance = Number(data.balance);
+
+      const balance = $("balance");
+      if (balance) {
+        balance.textContent = rial(currentUser.balance);
       }
     }
 
@@ -571,6 +589,10 @@ $("loginBtn")?.addEventListener("click", async () => {
       password: $("password")?.value || ""
     });
 
+    if (!result.user) {
+      throw new Error("اطلاعات ورود معتبر نیست.");
+    }
+
     setLoggedIn(result.user);
     showMessage("authMessage", "");
 
@@ -592,6 +614,10 @@ $("registerBtn")?.addEventListener("click", async () => {
       username: $("username")?.value || "",
       password: $("password")?.value || ""
     });
+
+    if (!result.user) {
+      throw new Error("ثبت‌نام انجام نشد.");
+    }
 
     setLoggedIn(result.user);
     showMessage("authMessage", "حساب ساخته شد!");
@@ -628,6 +654,12 @@ $("logoutBtn")?.addEventListener("click", async () => {
 $("betBtn")?.addEventListener("click", async () => {
   enableSound();
   playClickSound();
+
+  if (!loggedIn || !currentUser) {
+    setLoggedIn(null);
+    showMessage("authMessage", "ابتدا وارد حساب کاربری شو.");
+    return;
+  }
 
   try {
     const amount = Number($("betAmount")?.value);
@@ -675,6 +707,12 @@ $("cashoutBtn")?.addEventListener("click", async () => {
   enableSound();
   playClickSound();
 
+  if (!loggedIn || !currentUser) {
+    setLoggedIn(null);
+    showMessage("authMessage", "ابتدا وارد حساب کاربری شو.");
+    return;
+  }
+
   try {
     const result = await api("/api/cashout", "POST");
 
@@ -715,7 +753,7 @@ document.addEventListener("visibilitychange", () => {
   } else {
     lastFrameTime = 0;
 
-    if (latestGame && latestGame.phase === "running") {
+    if (latestGame && latestGame.phase === "running" && loggedIn) {
       startEngineSound();
     }
 
@@ -729,9 +767,15 @@ document.addEventListener("visibilitychange", () => {
 async function init() {
   startRocketAnimation();
 
+  // فقط /api/me وضعیت واقعی ورود را تعیین می‌کند.
   try {
     const result = await api("/api/me");
-    setLoggedIn(result.user);
+
+    if (result && result.user) {
+      setLoggedIn(result.user);
+    } else {
+      setLoggedIn(null);
+    }
   } catch {
     setLoggedIn(null);
   }
