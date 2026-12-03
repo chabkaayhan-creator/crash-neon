@@ -52,6 +52,12 @@ button, input {
   text-shadow: 0 0 12px var(--red), 0 0 28px #ff263f88;
 }
 
+.tagline {
+  color: #ffc2ca;
+  font-size: 12px;
+  margin-top: 7px;
+}
+
 .container {
   width: min(900px, 92%);
   margin: 35px auto;
@@ -242,7 +248,7 @@ button:disabled {
   box-shadow: 0 0 12px #ff263f99;
 }
 
-/* موشک حرفه‌ای */
+/* موشک */
 
 .rocket {
   position: absolute;
@@ -277,26 +283,16 @@ button:disabled {
 }
 
 @keyframes rocket-hover {
-  0%, 100% {
-    transform: translateY(0) rotate(0);
-  }
-  50% {
-    transform: translateY(-3px) rotate(-1deg);
-  }
+  0%, 100% { transform: translateY(0) rotate(0); }
+  50% { transform: translateY(-3px) rotate(-1deg); }
 }
 
 @keyframes rocket-fire {
-  from {
-    transform: scaleX(.7) scaleY(.8);
-    opacity: .8;
-  }
-  to {
-    transform: scaleX(1.35) scaleY(1.2);
-    opacity: 1;
-  }
+  from { transform: scaleX(.7) scaleY(.8); opacity: .8; }
+  to { transform: scaleX(1.35) scaleY(1.2); opacity: 1; }
 }
 
-/* افکت انفجار */
+/* انفجار */
 
 .rocket.exploded {
   animation: rocket-explosion .7s ease-out forwards;
@@ -315,12 +311,7 @@ button:disabled {
   top: -15px;
   border-radius: 50%;
   background:
-    radial-gradient(circle,
-      #fff 0%,
-      #ffe28a 12%,
-      #ff9d22 28%,
-      #ff263f 48%,
-      transparent 72%);
+    radial-gradient(circle, #fff 0%, #ffe28a 12%, #ff9d22 28%, #ff263f 48%, transparent 72%);
   filter: blur(6px);
   animation: blast-glow .7s ease-out forwards;
 }
@@ -330,48 +321,21 @@ button:disabled {
 }
 
 @keyframes rocket-explosion {
-  0% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  25% {
-    opacity: 1;
-    transform: scale(1.4) rotate(12deg);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(.1) rotate(75deg);
-  }
+  0% { opacity: 1; transform: scale(1); }
+  25% { opacity: 1; transform: scale(1.4) rotate(12deg); }
+  100% { opacity: 0; transform: scale(.1) rotate(75deg); }
 }
 
 @keyframes rocket-flash {
-  0%, 20% {
-    opacity: 1;
-    filter: brightness(1);
-  }
-  45% {
-    opacity: .9;
-    filter: brightness(3);
-  }
-  100% {
-    opacity: 0;
-    filter: brightness(2);
-  }
+  0%, 20% { opacity: 1; filter: brightness(1); }
+  45% { opacity: .9; filter: brightness(3); }
+  100% { opacity: 0; filter: brightness(2); }
 }
 
 @keyframes blast-glow {
-  0% {
-    opacity: 0;
-    transform: scale(.2);
-  }
-  30% {
-    opacity: 1;
-    transform: scale(1.2);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(2.5);
-  }
+  0% { opacity: 0; transform: scale(.2); }
+  30% { opacity: 1; transform: scale(1.2); }
+  100% { opacity: 0; transform: scale(2.5); }
 }
 
 /* تاریخچه */
@@ -437,44 +401,44 @@ footer {
 .rules-box {
   display: block !important;
   width: 100%;
-  margin-top: 20px;
-  background: #191923;
+  margin: 20px 0;
+  background: linear-gradient(145deg, #191923, #101016);
   border: 1px solid var(--red);
-  border-radius: 12px;
+  border-radius: 15px;
   padding: 20px;
   color: #fff;
+  box-shadow: 0 0 22px #ff263f15;
 }
 
 .rules-box h3 {
   color: #ff4055;
+  margin-bottom: 18px;
 }
 
 .rules-box details {
-  margin: 15px 0;
+  margin: 12px 0;
+  padding: 10px 14px;
+  border: 1px solid #34303a;
+  border-radius: 9px;
+  background: #101016;
 }
 
 .rules-box summary {
   color: #ff5265;
   cursor: pointer;
   font-weight: bold;
-  padding: 10px 0;
+  padding: 5px 0;
 }
 
 .rules-box p, .rules-box h4 {
   line-height: 2;
 }
 
-.rules-box label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 15px;
-}
-
-.rules-box input[type="checkbox"] {
-  display: inline-block;
-  width: 20px;
-  margin: 0;
+.rules-note {
+  color: #ffc2ca;
+  border-top: 1px solid #39303a;
+  padding-top: 12px;
+  margin-bottom: 0;
 }
 
 /* موبایل */
@@ -486,6 +450,12 @@ footer {
 
   .logo {
     font-size: 19px;
+  }
+
+  .tagline {
+    font-size: 10px;
+    max-width: 220px;
+    line-height: 1.8;
   }
 
   .panel {
@@ -511,6 +481,10 @@ footer {
 
   #multiplier {
     font-size: 58px;
+  }
+
+  #balance {
+    font-size: 12px;
   }
 }
 
