@@ -76,7 +76,6 @@ app.get("/admin", (req, res) => {
 
 const MIN_BET = 100000;
 const MAX_BET = 1000000000;
-const ONLINE_TIMEOUT = 60000;
 
 let game = {
   phase: "waiting",
@@ -84,7 +83,8 @@ let game = {
   multiplier: 1,
   crashAt: null,
   startedAt: null,
-  nextRoundScheduled: false
+  nextRoundScheduled: false,
+  plannedCrash: null
 };
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -135,7 +135,8 @@ async function initializeDatabase() {
       payout BIGINT NOT NULL DEFAULT 0,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-       CREATE TABLE IF NOT EXISTS app_settings (
+
+    CREATE TABLE IF NOT EXISTS app_settings (
       key VARCHAR(100) PRIMARY KEY,
       value TEXT NOT NULL
     );
@@ -157,18 +158,11 @@ async function initializeDatabase() {
     CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique
     ON users (LOWER(email))
     WHERE email IS NOT NULL;
-  `);
-    CREATE INDEX IF NOT EXISTS idx_bets_round
-      ON bets(round_id);
 
-    CREATE INDEX IF NOT EXISTS idx_bets_user
-      ON bets(user_id);
-
-    CREATE INDEX IF NOT EXISTS idx_ledger_user
-      ON ledger(user_id);
-
-    CREATE INDEX IF NOT EXISTS idx_rounds_created
-      ON rounds(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_bets_round ON bets(round_id);
+    CREATE INDEX IF NOT EXISTS idx_bets_user ON bets(user_id);
+    CREATE INDEX IF NOT EXISTS idx_ledger_user ON ledger(user_id);
+    CREATE INDEX IF NOT EXISTS idx_rounds_created ON rounds(created_at DESC);
   `);
 
   await pool.query(`
@@ -216,6 +210,19 @@ function requireAdmin(req, res, next) {
     return res.status(401).json({ error: "دسترسی مدیر لازم است." });
   }
   next();
+}
+
+function regenerateSession(req, values) {
+  return new Promise((resolve, reject) => {
+    req.session.regenerate(error => {
+      if (error) return reject(error);
+      Object.assign(req.session, values);
+      req.session.save(saveError => {
+        if (saveError) return reject(saveError);
+        resolve();
+      });
+    });
+  });
 }
 
 function validUsername(value) {
@@ -273,6 +280,21 @@ async function getMyBet(userId) {
   };
 }
 
+async function getScheduledCrash() {
+  const raw = await getSetting("scheduledCrash", "");
+  if (!raw) return null;
+
+  try {
+    const value = JSON.parse(raw);
+    const roundId = Number(value.roundId);
+    const crashAt = Number(value.crashAt);
+    if (!Number.isSafeInteger(roundId) || !Number.isFinite(crashAt)) return null;
+    return { roundId, crashAt };
+  } catch {
+    return null;
+  }
+}
+
 async function gameSnapshot(userId) {
   let balance = 0;
   let myBet = null;
@@ -308,7 +330,8 @@ async function gameSnapshot(userId) {
     history: await getHistory(),
     myBet,
     balance,
-    user
+    user,
+    scheduledCrash: game.plannedCrash || await getScheduledCrash()
   };
 }
 
@@ -331,24 +354,35 @@ async function startRound() {
     throw new Error("تنظیمات ضریب بازی معتبر نیست.");
   }
 
-  const crashAt = randomCrash(
-    settings.minCrash,
-    settings.maxCrash
-  );
-
   const result = await pool.query(`
     INSERT INTO rounds (crash_point, status)
-    VALUES ($1, 'waiting')
+    VALUES (1.01, 'waiting')
     RETURNING id
-  `, [crashAt]);
+  `);
+
+  const roundId = Number(result.rows[0].id);
+  const scheduled = await getScheduledCrash();
+  let crashAt = randomCrash(settings.minCrash, settings.maxCrash);
+  let plannedCrash = null;
+
+  if (scheduled && scheduled.roundId === roundId) {
+    crashAt = scheduled.crashAt;
+    plannedCrash = { ...scheduled };
+    await pool.query("DELETE FROM app_settings WHERE key = 'scheduledCrash'");
+  } else if (scheduled && scheduled.roundId < roundId) {
+    await pool.query("DELETE FROM app_settings WHERE key = 'scheduledCrash'");
+  }
+
+  await pool.query("UPDATE rounds SET crash_point = $1 WHERE id = $2", [crashAt, roundId]);
 
   game = {
     phase: "waiting",
-    roundId: Number(result.rows[0].id),
+    roundId,
     multiplier: 1,
     crashAt,
     startedAt: null,
-    nextRoundScheduled: false
+    nextRoundScheduled: false,
+    plannedCrash
   };
 
   setTimeout(() => {
@@ -361,11 +395,14 @@ async function beginRound() {
 
   const roundId = game.roundId;
 
-  await pool.query(`
+  const started = await pool.query(`
     UPDATE rounds
     SET status = 'running', started_at = NOW()
     WHERE id = $1 AND status = 'waiting'
+    RETURNING id
   `, [roundId]);
+
+  if (!started.rowCount) return;
 
   game.phase = "running";
   game.startedAt = Date.now();
@@ -380,14 +417,30 @@ async function cashoutBet(betId, userId, multiplier, roundId) {
     await client.query("BEGIN");
 
     const round = await client.query(`
-      SELECT id, status
+      SELECT id, status, crash_point
       FROM rounds
       WHERE id = $1
       FOR UPDATE
     `, [roundId]);
 
-    if (!round.rowCount || round.rows[0].status !== "running") {
+    if (
+      !round.rowCount ||
+      round.rows[0].status !== "running" ||
+      game.roundId !== roundId ||
+      game.phase !== "running"
+    ) {
       throw new Error("این دور دیگر فعال نیست.");
+    }
+
+    const crashPoint = Number(round.rows[0].crash_point);
+    const authoritativeMultiplier = Number(game.multiplier);
+    if (
+      !Number.isFinite(multiplier) ||
+      multiplier < 1 ||
+      multiplier > authoritativeMultiplier ||
+      authoritativeMultiplier >= crashPoint
+    ) {
+      throw new Error("مهلت برداشت به پایان رسیده است.");
     }
 
     const betResult = await client.query(`
@@ -615,6 +668,243 @@ async function recoverUnfinishedRounds() {
 // AUTH: REGISTER / LOGIN / LOGOUT
 // ===============================
 
+function validEmail(value) {
+  return typeof value === "string" &&
+    value.length <= 254 &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+function emailCodeHash(email, code) {
+  return crypto
+    .createHmac("sha256", SESSION_SECRET)
+    .update(`${email}:${code}`)
+    .digest("hex");
+}
+
+// ارسال کد تأیید ایمیل برای ثبت‌نام
+app.post("/api/email/send-code", async (req, res) => {
+  try {
+    const email = String(req.body.email || "").trim().toLowerCase();
+    const password = req.body.password;
+
+    if (!validEmail(email)) {
+      return res.status(400).json({ error: "آدرس ایمیل معتبر نیست." });
+    }
+
+    if (!validPassword(password)) {
+      return res.status(400).json({
+        error: "رمز عبور باید حداقل ۸ و حداکثر ۱۰۰ کاراکتر باشد."
+      });
+    }
+
+    if (!resend) {
+      return res.status(503).json({
+        error: "سرویس ارسال ایمیل تنظیم نشده است."
+      });
+    }
+
+    const existingUser = await pool.query(
+      "SELECT id FROM users WHERE LOWER(email) = LOWER($1)",
+      [email]
+    );
+
+    if (existingUser.rowCount) {
+      return res.status(409).json({
+        error: "این ایمیل قبلاً ثبت شده است. از بخش ورود استفاده کنید."
+      });
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const codeHash = emailCodeHash(email, code);
+    const passwordHash = await bcrypt.hash(password, 12);
+
+    // ثبت اتمیک کد و محدودیت ارسال مجدد؛ درخواست‌های هم‌زمان دور زده نمی‌شوند.
+    const saved = await pool.query(`
+      INSERT INTO email_verifications
+        (email, code_hash, purpose, payload, expires_at, attempts, last_sent_at)
+      VALUES ($1, $2, 'register', $3::jsonb,
+              NOW() + INTERVAL '5 minutes', 0, NOW())
+      ON CONFLICT (email)
+      DO UPDATE SET
+        code_hash = EXCLUDED.code_hash,
+        purpose = EXCLUDED.purpose,
+        payload = EXCLUDED.payload,
+        expires_at = EXCLUDED.expires_at,
+        attempts = 0,
+        last_sent_at = NOW()
+      WHERE email_verifications.last_sent_at <= NOW() - INTERVAL '60 seconds'
+      RETURNING email
+    `, [email, codeHash, JSON.stringify({ passwordHash })]);
+
+    if (!saved.rowCount) {
+      return res.status(429).json({
+        error: "برای ارسال دوباره کد، یک دقیقه صبر کنید."
+      });
+    }
+
+    try {
+      const { error: sendError } = await resend.emails.send({
+        from: RESEND_FROM_EMAIL,
+        to: email,
+        subject: "کد تأیید CRASH NEON",
+        text: `کد تأیید شما: ${code}\nاین کد تا ۵ دقیقه معتبر است.`,
+        html: `<div dir="rtl" style="font-family:Arial,sans-serif">
+          <h2>CRASH NEON</h2>
+          <p>کد تأیید شما:</p>
+          <div style="font-size:30px;font-weight:bold;letter-spacing:8px">${code}</div>
+          <p>این کد تا ۵ دقیقه معتبر است. آن را در اختیار دیگران قرار ندهید.</p>
+        </div>`
+      });
+
+      if (sendError) throw sendError;
+    } catch (sendError) {
+      console.error("Resend email error:", sendError);
+      // فقط رکورد همین کد حذف شود؛ اطلاعات ثبت‌نام دیگری دست‌کاری نمی‌شود.
+      await pool.query(
+        "DELETE FROM email_verifications WHERE email = $1 AND code_hash = $2",
+        [email, codeHash]
+      );
+      return res.status(502).json({
+        error: "ارسال ایمیل انجام نشد. تنظیمات فرستنده ایمیل را بررسی کنید."
+      });
+    }
+
+    return res.json({ success: true });
+  } catch (error) {
+    console.error("Email code send error:", error);
+    return res.status(500).json({ error: "خطا در ارسال کد تأیید." });
+  }
+});
+
+// تأیید کد و ساخت حساب با موجودی اولیه صفر
+app.post("/api/email/verify", async (req, res) => {
+  const email = String(req.body.email || "").trim().toLowerCase();
+  const code = String(req.body.code || "").trim();
+
+  if (!validEmail(email) || !/^\d{6}$/.test(code)) {
+    return res.status(400).json({ error: "ایمیل یا کد تأیید نامعتبر است." });
+  }
+
+  let client;
+  let createdUser = null;
+
+  try {
+    client = await pool.connect();
+    await client.query("BEGIN");
+
+    const verification = await client.query(`
+      SELECT code_hash, payload, expires_at, attempts
+      FROM email_verifications
+      WHERE email = $1 AND purpose = 'register'
+      FOR UPDATE
+    `, [email]);
+
+    if (!verification.rowCount) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({
+        error: "کد تأیید پیدا نشد؛ دوباره درخواست کد بدهید."
+      });
+    }
+
+    const record = verification.rows[0];
+
+    if (new Date(record.expires_at).getTime() <= Date.now()) {
+      await client.query("DELETE FROM email_verifications WHERE email = $1", [email]);
+      await client.query("COMMIT");
+      return res.status(400).json({
+        error: "اعتبار کد تمام شده است؛ کد جدید بگیرید."
+      });
+    }
+
+    if (Number(record.attempts) >= 5) {
+      await client.query("DELETE FROM email_verifications WHERE email = $1", [email]);
+      await client.query("COMMIT");
+      return res.status(429).json({
+        error: "تعداد تلاش‌ها بیش از حد مجاز است؛ کد جدید بگیرید."
+      });
+    }
+
+    const submittedHash = emailCodeHash(email, code);
+    const expected = Buffer.from(record.code_hash, "hex");
+    const submitted = Buffer.from(submittedHash, "hex");
+    const valid = expected.length === submitted.length &&
+      crypto.timingSafeEqual(expected, submitted);
+
+    if (!valid) {
+      const attemptResult = await client.query(`
+        UPDATE email_verifications
+        SET attempts = attempts + 1
+        WHERE email = $1
+        RETURNING attempts
+      `, [email]);
+
+      if (Number(attemptResult.rows[0].attempts) >= 5) {
+        await client.query("DELETE FROM email_verifications WHERE email = $1", [email]);
+      }
+
+      await client.query("COMMIT");
+      return res.status(400).json({ error: "کد تأیید اشتباه است." });
+    }
+
+    const passwordHash = record.payload?.passwordHash;
+    if (typeof passwordHash !== "string" || !passwordHash.startsWith("$2")) {
+      throw new Error("اطلاعات ثبت‌نام معتبر نیست؛ دوباره ثبت‌نام کنید.");
+    }
+
+    const username = "email_" + crypto.randomBytes(8).toString("hex");
+    const created = await client.query(`
+      INSERT INTO users (username, email, password_hash, balance)
+      VALUES ($1, $2, $3, 0)
+      RETURNING id, username, balance
+    `, [username, email, passwordHash]);
+
+    await client.query(
+      "DELETE FROM email_verifications WHERE email = $1",
+      [email]
+    );
+
+    await client.query(
+      "UPDATE users SET last_seen = NOW() WHERE id = $1",
+      [created.rows[0].id]
+    );
+
+    await client.query("COMMIT");
+    createdUser = created.rows[0];
+
+    try {
+      await regenerateSession(req, { userId: Number(createdUser.id) });
+    } catch (sessionError) {
+      console.error("Session save error after email registration:", sessionError);
+      return res.status(500).json({
+        error: "حساب ساخته شد، اما ورود خودکار انجام نشد. لطفاً با ایمیل و رمز عبور وارد شوید."
+      });
+    }
+
+    return res.json({
+      success: true,
+      user: {
+        id: Number(createdUser.id),
+        username: createdUser.username,
+        balance: Number(createdUser.balance),
+        coins: Number(createdUser.balance)
+      }
+    });
+  } catch (error) {
+    if (client) await client.query("ROLLBACK").catch(() => {});
+    if (error.code === "23505") {
+      return res.status(409).json({
+        error: "این ایمیل یا نام کاربری قبلاً ثبت شده است."
+      });
+    }
+    console.error("Email verification error:", error);
+    return res.status(500).json({
+      error: error.message || "تأیید ایمیل ناموفق بود."
+    });
+  } finally {
+    if (client) client.release();
+  }
+});
+
 app.post("/api/register", async (req, res) => {
   try {
     const { username, password } = req.body;
@@ -639,7 +929,11 @@ app.post("/api/register", async (req, res) => {
       RETURNING id, username, balance
     `, [username, hash]);
 
-    req.session.userId = Number(result.rows[0].id);
+    await pool.query(
+      "UPDATE users SET last_seen = NOW() WHERE id = $1",
+      [result.rows[0].id]
+    );
+    await regenerateSession(req, { userId: Number(result.rows[0].id) });
 
     res.json({
       success: true,
@@ -664,40 +958,39 @@ app.post("/api/register", async (req, res) => {
 
 app.post("/api/login", async (req, res) => {
   try {
-    const { username, password } = req.body;
+    const identifier = typeof req.body.username === "string"
+      ? req.body.username.trim()
+      : (typeof req.body.email === "string" ? req.body.email.trim() : "");
+    const password = req.body.password;
 
-    if (
-      typeof username !== "string" ||
-      typeof password !== "string"
-    ) {
+    if (!identifier || typeof password !== "string" || password.length > 100) {
       return res.status(400).json({ error: "اطلاعات ورود نامعتبر است." });
     }
 
     const result = await pool.query(`
       SELECT id, username, password_hash, balance
       FROM users
-      WHERE username = $1
-    `, [username]);
+      WHERE username = $1 OR LOWER(email) = LOWER($1)
+      LIMIT 1
+    `, [identifier]);
 
     if (
       !result.rowCount ||
       !(await bcrypt.compare(password, result.rows[0].password_hash))
     ) {
       return res.status(401).json({
-        error: "نام کاربری یا رمز عبور اشتباه است."
+        error: "نام کاربری، ایمیل یا رمز عبور اشتباه است."
       });
     }
 
     const user = result.rows[0];
-
-    req.session.userId = Number(user.id);
-
     await pool.query(
       "UPDATE users SET last_seen = NOW() WHERE id = $1",
       [user.id]
     );
+    await regenerateSession(req, { userId: Number(user.id) });
 
-    res.json({
+    return res.json({
       success: true,
       user: {
         id: Number(user.id),
@@ -707,8 +1000,8 @@ app.post("/api/login", async (req, res) => {
       }
     });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: "خطا در ورود." });
+    console.error("Login error:", error);
+    return res.status(500).json({ error: "خطا در ورود." });
   }
 });
 
@@ -736,6 +1029,7 @@ app.get("/api/me", requireUser, async (req, res) => {
     }
 
     const user = result.rows[0];
+    await pool.query("UPDATE users SET last_seen = NOW() WHERE id = $1", [user.id]);
 
     res.json({
       user: {
@@ -764,9 +1058,10 @@ app.get("/api/game", async (req, res) => {
 });
 
 app.post("/api/bet", requireUser, async (req, res) => {
-  const client = await pool.connect();
+  let client;
 
   try {
+    client = await pool.connect();
     const amount = Number(req.body.amount);
     const autoCashout = req.body.autoCashout == null ||
       req.body.autoCashout === ""
@@ -874,10 +1169,11 @@ app.post("/api/bet", requireUser, async (req, res) => {
       balance: Number(updated.rows[0].balance)
     });
   } catch (error) {
-    await client.query("ROLLBACK");
-    res.status(400).json({ error: error.message });
+    if (client) await client.query("ROLLBACK").catch(() => {});
+    console.error("Bet error:", error);
+    res.status(400).json({ error: error.message || "ثبت شرط ناموفق بود." });
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 
@@ -970,24 +1266,19 @@ app.post("/api/admin/login", async (req, res) => {
       typeof password !== "string" ||
       username !== ADMIN_USERNAME
     ) {
-      return res.status(401).json({
-        error: "اطلاعات مدیر اشتباه است."
-      });
+      return res.status(401).json({ error: "اطلاعات مدیر اشتباه است." });
     }
 
     const hash = await getSetting("admin_password_hash", "");
-
     if (!hash || !(await bcrypt.compare(password, hash))) {
-      return res.status(401).json({
-        error: "اطلاعات مدیر اشتباه است."
-      });
+      return res.status(401).json({ error: "اطلاعات مدیر اشتباه است." });
     }
 
-    req.session.isAdmin = true;
-
-    res.json({ success: true });
+    await regenerateSession(req, { isAdmin: true });
+    return res.json({ success: true });
   } catch (error) {
-    res.status(500).json({ error: "خطا در ورود مدیر." });
+    console.error("Admin login error:", error);
+    return res.status(500).json({ error: "خطا در ورود مدیر." });
   }
 });
 
@@ -1035,7 +1326,8 @@ app.get("/api/admin/data", requireAdmin, async (req, res) => {
       LIMIT 50
     `);
 
-   const settings = await getGameSettings(); 
+    const settings = await getGameSettings();
+    const scheduledCrash = game.plannedCrash || await getScheduledCrash();
     const stats = await pool.query(`
       SELECT
         (SELECT COUNT(*) FROM users) AS users,
@@ -1049,7 +1341,8 @@ app.get("/api/admin/data", requireAdmin, async (req, res) => {
       users: users.rows.map(u => ({
         ...u,
         id: Number(u.id),
-        balance: Number(u.balance)
+        balance: Number(u.balance),
+        coins: Number(u.balance)
       })),
       ledger: ledger.rows.map(l => ({
         ...l,
@@ -1062,16 +1355,18 @@ app.get("/api/admin/data", requireAdmin, async (req, res) => {
         id: Number(r.id),
         crash_point: Number(r.crash_point)
       })),
-     stats: {
-  users: Number(stats.rows[0].users),
-  balance: Number(stats.rows[0].balance),
-  rounds: Number(stats.rows[0].rounds),
-  online: Number(stats.rows[0].online)
-},
-settings: {
-  minCrash: settings.minCrash,
-  maxCrash: settings.maxCrash
-}
+      stats: {
+        users: Number(stats.rows[0].users),
+        balance: Number(stats.rows[0].balance),
+        rounds: Number(stats.rows[0].rounds),
+        online: Number(stats.rows[0].online)
+      },
+      settings: {
+        minCrash: settings.minCrash,
+        maxCrash: settings.maxCrash
+      },
+      scheduledCrash,
+      currentRoundId: game.roundId
     });
   } catch (error) {
     console.error(error);
@@ -1117,9 +1412,10 @@ app.post("/api/admin/coins", requireAdmin, async (req, res) => {
     return res.status(400).json({ error: "مبلغ یا کاربر معتبر نیست." });
   }
 
-  const client = await pool.connect();
+  let client;
 
   try {
+    client = await pool.connect();
     await client.query("BEGIN");
 
     const result = await client.query(`
@@ -1145,10 +1441,51 @@ app.post("/api/admin/coins", requireAdmin, async (req, res) => {
 
     res.json({ success: true, balance });
   } catch (error) {
-    await client.query("ROLLBACK");
-    res.status(400).json({ error: error.message });
+    if (client) await client.query("ROLLBACK").catch(() => {});
+    console.error("Admin balance adjustment error:", error);
+    res.status(400).json({ error: error.message || "تغییر موجودی ناموفق بود." });
   } finally {
-    client.release();
+    if (client) client.release();
+  }
+});
+
+// نتیجه از پیش تعیین‌شده در API عمومی بازی هم اعلام می‌شود.
+app.post("/api/admin/schedule-crash", requireAdmin, async (req, res) => {
+  const roundId = Number(req.body.roundId);
+  const crashAt = Number(req.body.crashAt);
+
+  if (!Number.isSafeInteger(roundId) || roundId <= Number(game.roundId || 0)) {
+    return res.status(400).json({ error: "شماره دور باید از دور فعلی بزرگ‌تر باشد." });
+  }
+  if (!Number.isFinite(crashAt) || crashAt < 1.01 || crashAt > 1000) {
+    return res.status(400).json({ error: "ضریب باید بین ۱٫۰۱ تا ۱۰۰۰ باشد." });
+  }
+
+  try {
+    const scheduledCrash = { roundId, crashAt: Number(crashAt.toFixed(2)) };
+    await pool.query(`
+      INSERT INTO app_settings(key, value)
+      VALUES ('scheduledCrash', $1)
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+    `, [JSON.stringify(scheduledCrash)]);
+    res.json({ success: true, scheduledCrash });
+  } catch (error) {
+    console.error("Schedule crash error:", error);
+    res.status(500).json({ error: "ثبت نتیجه اعلام‌شده ناموفق بود." });
+  }
+});
+
+app.post("/api/admin/clear-scheduled-crash", requireAdmin, async (req, res) => {
+  try {
+    const scheduled = await getScheduledCrash();
+    if (game.plannedCrash || (scheduled && scheduled.roundId === game.roundId)) {
+      return res.status(400).json({ error: "این نتیجه وارد دور جاری شده و دیگر قابل لغو نیست." });
+    }
+    await pool.query("DELETE FROM app_settings WHERE key = 'scheduledCrash'");
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Clear scheduled crash error:", error);
+    res.status(500).json({ error: "لغو نتیجه اعلام‌شده ناموفق بود." });
   }
 });
 
