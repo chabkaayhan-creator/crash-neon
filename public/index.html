@@ -5,14 +5,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090d">
+  <meta name="description" content="CRASH NEON">
   <title>CRASH NEON</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <header class="topbar">
-    <div class="logo">CRASH <span>NEON</span></div>
+    <div>
+      <div class="logo">CRASH <span>NEON</span></div>
+      <div class="tagline">💎 هیجان رو تجربه کن، قبل از سقوط تصمیم بگیر!</div>
+    </div>
     <div id="account">
-      <span id="balance">۰ سکه</span>
+      <span id="balance">۰ ریال</span>
       <button id="logoutBtn" class="small hidden">خروج</button>
     </div>
   </header>
@@ -20,8 +24,8 @@
   <main class="container">
     <section id="authPanel" class="panel auth">
       <h2>ورود به بازی</h2>
-      <input id="username" placeholder="نام کاربری">
-      <input id="password" type="password" placeholder="رمز عبور">
+      <input id="username" placeholder="نام کاربری" autocomplete="username">
+      <input id="password" type="password" placeholder="رمز عبور" autocomplete="current-password">
       <div class="buttons">
         <button id="loginBtn">ورود</button>
         <button id="registerBtn" class="secondary">ثبت‌نام</button>
@@ -29,18 +33,48 @@
       <p id="authMessage" class="message"></p>
     </section>
 
+    <section class="rules-box">
+      <h3>📜 قوانین و مقررات CRASH NEON</h3>
+
+      <details open>
+        <summary>۱. قوانین عمومی</summary>
+        <p>استفاده از بازی به معنی پذیرش قوانین آن است. هر کاربر مسئول حفظ امنیت حساب خود است.</p>
+      </details>
+
+      <details>
+        <summary>۲. قوانین بازی</summary>
+        <p>نتایج هر دور بر اساس اطلاعات ثبت‌شده توسط سرور تعیین می‌شوند. هیچ بردی تضمین‌شده نیست.</p>
+      </details>
+
+      <details>
+        <summary>۳. شارژ حساب</summary>
+        <p>حداکثر مبلغ شارژ اعلام‌شده ۳۰۰ هزار تومان، معادل ۳,۰۰۰,۰۰۰ ریال است. این محدودیت تا زمان پیاده‌سازی در سرور، صرفاً اعلام قانون است.</p>
+      </details>
+
+      <details>
+        <summary>۴. برداشت</summary>
+        <p>طبق قانون اعلام‌شده، درخواست برداشت حداقل ۱۰ روز پس از شارژ قابل بررسی است. این شرط تا زمان پیاده‌سازی در سرور، محدودیت اجرایی نیست.</p>
+      </details>
+
+      <details>
+        <summary>۵. تخلف و تقلب</summary>
+        <p>هرگونه تقلب، دستکاری سیستم، سوءاستفاده از باگ یا تبانی ممنوع است. مدیریت می‌تواند حساب مشکوک را برای بررسی محدود کند.</p>
+      </details>
+
+      <details>
+        <summary>۶. امنیت حساب</summary>
+        <p>رمز عبور خود را در اختیار دیگران قرار ندهید. مسئولیت فعالیت‌های حساب بر عهده صاحب آن است.</p>
+      </details>
+
+      <p class="rules-note">با استفاده از بازی، پذیرش قوانین فوق را تأیید می‌کنید.</p>
+    </section>
+
     <section id="gamePanel" class="hidden">
       <div class="game panel">
         <div class="game-title">CRASH NEON</div>
 
-        <!-- شمارش بازیکنان آنلاین -->
-        <div id="onlineCounter" style="
-          margin: 12px auto;
-          text-align: center;
-          color: #c8ffd8;
-          font-size: 14px;
-        ">
-          <span style="color: #35e879;">●</span>
+        <div id="onlineCounter" style="margin:12px auto;text-align:center;color:#c8ffd8;font-size:14px;">
+          <span style="color:#35e879;">●</span>
           بازیکنان آنلاین:
           <strong id="onlineCount">۰</strong>
         </div>
@@ -57,16 +91,13 @@
 
       <div class="panel bet-panel">
         <h3>شرط‌بندی</h3>
-        <label for="betAmount">مقدار سکه</label>
+        <label for="betAmount">مبلغ شرط (ریال)</label>
         <input id="betAmount" type="number" min="1" step="1" value="10">
 
         <div class="buttons">
           <button id="betBtn">ثبت شرط</button>
-          <button id="cashoutBtn" class="cashout" disabled>
-            برداشت سود
-          </button>
+          <button id="cashoutBtn" class="cashout" disabled>برداشت سود</button>
         </div>
-
         <p id="betMessage" class="message"></p>
       </div>
 
@@ -78,7 +109,7 @@
   </main>
 
   <footer>
-    CRASH NEON · سکه‌ها مجازی و فاقد ارزش نقدی هستند.
+    CRASH NEON · محیط بازی با موجودی مجازی
   </footer>
 
   <script src="/app.js"></script>
