@@ -46,6 +46,9 @@ const pool = new Pool({
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000
 });
+pool.on("error", (err) => {
+  console.error("PostgreSQL idle connection error:", err.message);
+});
 
 app.use(session({
   store: new PgSession({
