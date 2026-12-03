@@ -140,7 +140,7 @@ function renderStats() {
   }
 
   if ($("statBalance")) {
-    $("statBalance").textContent = rial(stats.totalBalance);
+   $("statBalance").textContent = rial(stats.balance);
   }
 
   if ($("statRounds")) {
