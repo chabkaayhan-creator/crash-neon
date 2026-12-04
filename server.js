@@ -931,20 +931,23 @@ app.post("/api/email/verify", async (req, res) => {
     if (client) client.release();
   }
 });
+// ثبت‌نام قدیمی با نام کاربری غیرفعال است
+// ثبت‌نام جدید فقط از طریق ایمیل و کد تأیید انجام می‌شود.
 app.post("/api/register", async (req, res) => {
   try {
-    const { username, password } = req.body;
+    return res.status(410).json({
+      success: false,
+      error: "ثبت‌نام با نام کاربری غیرفعال است. لطفاً از ثبت‌نام با ایمیل استفاده کنید."
+    });
+  } catch (error) {
+    console.error("Legacy registration error:", error);
 
-    if (!validUsername(username)) {
-      return res.status(400).json({
-        error: "نام کاربری باید ۳ تا ۲۴ حرف انگلیسی، عدد یا _ باشد."
-      });
-    }
-
-    if (!validPassword(password)) {
-      return res.status(400).json({
-        error: "رمز عبور باید حداقل ۸ کاراکتر باشد."
-      });
+    return res.status(500).json({
+      success: false,
+      error: "خطا در ثبت‌نام."
+    });
+  }
+});
     }
 
     const hash = await bcrypt.hash(password, 12);
