@@ -577,16 +577,20 @@ function scheduleRefresh() {
   refreshTimer = setTimeout(refresh, VISIBLE_REFRESH_MS);
 }
 
-/* ورود */
+
+/* ورود با ایمیل */
 
 $("loginBtn")?.addEventListener("click", async () => {
   enableSound();
   playClickSound();
 
+  const email = $("username")?.value.trim() || "";
+  const password = $("password")?.value || "";
+
   try {
     const result = await api("/api/login", "POST", {
-      username: $("username")?.value || "",
-      password: $("password")?.value || ""
+      email,
+      password
     });
 
     if (!result.user) {
@@ -594,7 +598,7 @@ $("loginBtn")?.addEventListener("click", async () => {
     }
 
     setLoggedIn(result.user);
-    showMessage("authMessage", "");
+    showMessage("authMessage", "با موفقیت وارد شدید!");
 
     refreshOnlineCount();
     refresh();
@@ -603,27 +607,76 @@ $("loginBtn")?.addEventListener("click", async () => {
   }
 });
 
-/* ثبت‌نام */
+
+/* ثبت‌نام با ایمیل و کد تأیید */
+
+let registrationCodeSent = false;
 
 $("registerBtn")?.addEventListener("click", async () => {
   enableSound();
   playClickSound();
 
-  try {
-    const result = await api("/api/register", "POST", {
-      username: $("username")?.value || "",
-      password: $("password")?.value || ""
-    });
+  const email = $("username")?.value.trim() || "";
+  const password = $("password")?.value || "";
+  const codeInput = $("verificationCode");
 
-    if (!result.user) {
-      throw new Error("ثبت‌نام انجام نشد.");
+  try {
+    if (!registrationCodeSent) {
+      const result = await api("/api/email/send-code", "POST", {
+        email,
+        password
+      });
+
+      if (!result.success) {
+        throw new Error("ارسال کد تأیید انجام نشد.");
+      }
+
+      registrationCodeSent = true;
+
+      if (codeInput) {
+        codeInput.classList.remove("hidden");
+        codeInput.focus();
+      }
+
+      $("registerBtn").textContent = "تأیید کد و ساخت حساب";
+
+      showMessage(
+        "authMessage",
+        "کد تأیید به ایمیل شما ارسال شد. کد ۶ رقمی را وارد کنید."
+      );
+
+      return;
     }
 
-    setLoggedIn(result.user);
-    showMessage("authMessage", "حساب ساخته شد!");
+    const code = codeInput?.value.trim() || "";
 
-    refreshOnlineCount();
-    refresh();
+    if (!/^\d{6}$/.test(code)) {
+      throw new Error("کد تأیید باید ۶ رقم باشد.");
+    }
+
+    const result = await api("/api/email/verify", "POST", {
+      email,
+      code
+    });
+
+    if (!result.success) {
+      throw new Error("تأیید ایمیل انجام نشد.");
+    }
+
+    registrationCodeSent = false;
+
+    if (codeInput) {
+      codeInput.value = "";
+      codeInput.classList.add("hidden");
+    }
+
+    $("registerBtn").textContent = "ثبت‌نام";
+
+    showMessage(
+      "authMessage",
+      "حساب شما ساخته شد! حالا با ایمیل و رمز عبور وارد شوید."
+    );
+
   } catch (error) {
     showMessage("authMessage", error.message);
   }
