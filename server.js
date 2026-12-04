@@ -308,10 +308,14 @@ async function getScheduledCrash() {
 }
 
 // این snapshot فقط داده‌های عمومی بازی را برمی‌گرداند؛ ضریب برنامه‌ریزی‌شده محرمانه است.
+let cachedHistory = [];
+let cachedHistoryAt = 0;
+
 async function gameSnapshot(userId) {
   let balance = 0;
   let myBet = null;
   let user = null;
+
   if (userId) {
     const r = await pool.query("SELECT id, username, balance FROM users WHERE id = $1", [userId]);
     if (r.rowCount) {
@@ -321,18 +325,27 @@ async function gameSnapshot(userId) {
       myBet = await getMyBet(userId);
     }
   }
+
+  if (Date.now() - cachedHistoryAt > 3000) {
+    try {
+      cachedHistory = await getHistory();
+      cachedHistoryAt = Date.now();
+    } catch (err) {
+      console.error("Game history unavailable:", err.message);
+    }
+  }
+
   return {
     phase: game.phase,
     roundId: game.roundId,
     multiplier: game.multiplier,
     startedAt: game.startedAt,
-    history: await getHistory(),
+    history: cachedHistory,
     myBet,
     balance,
     user
   };
 }
-
 async function startRound() {
   if (game.roundId && ["waiting", "running"].includes(game.phase)) return;
   const settings = await getGameSettings();
@@ -485,6 +498,9 @@ async function finishRound(roundId) {
 }
 
 
+let autoCashoutBusy = false;
+let finishingRoundId = null;
+
 async function gameTick() {
   const roundId = game.roundId;
 
@@ -492,20 +508,40 @@ async function gameTick() {
     return;
   }
 
-  try {
-    const elapsed = Math.max(0, Date.now() - game.startedAt);
-    const currentMultiplier = Number(
-      Math.exp(elapsed / 10000).toFixed(2)
-    );
+  const elapsed = Math.max(0, Date.now() - game.startedAt);
+  const currentMultiplier = Number(Math.exp(elapsed / 10000).toFixed(2));
 
-    if (currentMultiplier >= game.crashAt) {
-      game.multiplier = game.crashAt;
-      await finishRound(roundId);
-      return;
+  if (currentMultiplier >= game.crashAt) {
+    game.multiplier = game.crashAt;
+
+    if (finishingRoundId !== roundId) {
+      finishingRoundId = roundId;
+      try {
+        await finishRound(roundId);
+      } catch (err) {
+        console.error("Finish round error:", err.message);
+      } finally {
+        if (finishingRoundId === roundId) finishingRoundId = null;
+      }
     }
 
-    game.multiplier = currentMultiplier;
+    if (game.phase === "running" && game.roundId === roundId) {
+      setTimeout(() => gameTick().catch(err => console.error("Game tick:", err.message)), 200);
+    }
+    return;
+  }
 
+  game.multiplier = currentMultiplier;
+
+  // زمان‌بندی ضریب مستقل از پاسخ دیتابیس است.
+  setTimeout(() => {
+    gameTick().catch(err => console.error("Game tick:", err.message));
+  }, 200);
+
+  if (autoCashoutBusy) return;
+
+  autoCashoutBusy = true;
+  try {
     const automaticBets = await pool.query(`
       SELECT id, user_id, auto_cashout
       FROM bets
@@ -517,9 +553,7 @@ async function gameTick() {
     `, [roundId, currentMultiplier]);
 
     for (const bet of automaticBets.rows) {
-      if (game.phase !== "running" || game.roundId !== roundId) {
-        return;
-      }
+      if (game.phase !== "running" || game.roundId !== roundId) return;
 
       try {
         await cashoutBet(
@@ -532,19 +566,12 @@ async function gameTick() {
         console.error("Automatic cashout:", err.message);
       }
     }
-
   } catch (err) {
-    console.error("Game tick error:", err);
-  }
-
-  if (game.phase === "running" && game.roundId === roundId) {
-    setTimeout(() => {
-      gameTick();
-    }, 200);
+    console.error("Automatic bets query:", err.message);
+  } finally {
+    autoCashoutBusy = false;
   }
 }
-
-
 async function beginRound() {
   const roundId = game.roundId;
 
