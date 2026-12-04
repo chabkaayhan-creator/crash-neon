@@ -23,9 +23,9 @@
 
   <main class="container">
     <section id="authPanel" class="panel auth">
-      <h2>ورود به بازی</h2>
-      <input id="username" placeholder="نام کاربری" autocomplete="username">
-      <input id="password" type="password" placeholder="رمز عبور" autocomplete="current-password">
+      <h2>ورود به بازی</h2><input id="username" type="email" placeholder="آدرس ایمیل" autocomplete="email" required>
+<input id="password" type="password" placeholder="رمز عبور" autocomplete="current-password" required>
+<input id="verificationCode" class="hidden" type="text" inputmode="numeric" maxlength="6" placeholder="کد تأیید ۶ رقمی">
       <div class="buttons">
         <button id="loginBtn">ورود</button>
         <button id="registerBtn" class="secondary">ثبت‌نام</button>
