@@ -365,121 +365,215 @@ async function cashoutBet(betId, userId, multiplier, roundId) {
 
 async function finishRound(roundId) {
   const client = await pool.connect();
+  let finished = false;
+
   try {
     await client.query("BEGIN");
+
+    const round = await client.query(`
+      SELECT id, status, crash_point
+      FROM rounds
+      WHERE id = $1
+      FOR UPDATE
+    `, [roundId]);
+
+    if (!round.rowCount || round.rows[0].status !== "running") {
+      await client.query("COMMIT");
+      return false;
+    }
+
+    const crashPoint = Number(round.rows[0].crash_point);
+
     await client.query(`
-      UPDATE rounds SET status = 'crashed', ended_at = NOW()
+      UPDATE rounds
+      SET status = 'crashed', ended_at = NOW()
       WHERE id = $1 AND status = 'running'
     `, [roundId]);
+
     await client.query(`
-      UPDATE bets SET status = 'lost'
+      UPDATE bets
+      SET status = 'lost'
       WHERE round_id = $1 AND status = 'active'
     `, [roundId]);
+
     await client.query("COMMIT");
+    finished = true;
+
+    if (game.roundId === roundId) {
+      game.phase = "crashed";
+      game.multiplier = crashPoint;
+
+      if (!game.nextRoundScheduled) {
+        game.nextRoundScheduled = true;
+
+        setTimeout(() => {
+          startRound().catch(err =>
+            console.error("Next round error:", err)
+          );
+        }, 3000);
+      }
+    }
+
+    return finished;
+
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});
     throw err;
   } finally {
     client.release();
   }
-
-  if (game.roundId === roundId) {
-    game.phase = "crashed";
-    game.multiplier = game.crashAt;
-  }
-  if (!game.nextRoundScheduled) {
-    game.nextRoundScheduled = true;
-    setTimeout(async () => {
-      try {
-        game.phase = "finished";
-        game.roundId = null;
-        await startRound();
-      } catch (err) {
-        console.error("شروع دور بعدی ناموفق بود:", err);
-        game.nextRoundScheduled = false;
-      }
-    }, 4000);
-  }
 }
+
 
 async function gameTick() {
   const roundId = game.roundId;
-  while (game.phase === "running" && game.roundId === roundId) {
-    const elapsed = (Date.now() - game.startedAt) / 1000;
-    const multiplier = Number(Math.exp(0.06 * elapsed).toFixed(2));
-    game.multiplier = multiplier;
-    if (multiplier >= game.crashAt) {
+
+  if (game.phase !== "running" || !roundId || !game.startedAt) {
+    return;
+  }
+
+  try {
+    const elapsed = Math.max(0, Date.now() - game.startedAt);
+    const currentMultiplier = Number(
+      Math.exp(elapsed / 10000).toFixed(2)
+    );
+
+    if (currentMultiplier >= game.crashAt) {
+      game.multiplier = game.crashAt;
       await finishRound(roundId);
       return;
     }
 
-    const active = await pool.query(`
-      SELECT id, user_id, auto_cashout FROM bets
-      WHERE round_id = $1 AND status = 'active'
-        AND auto_cashout IS NOT NULL AND auto_cashout <= $2
-    `, [roundId, multiplier]);
-    for (const bet of active.rows) {
+    game.multiplier = currentMultiplier;
+
+    const automaticBets = await pool.query(`
+      SELECT id, user_id, auto_cashout
+      FROM bets
+      WHERE round_id = $1
+        AND status = 'active'
+        AND auto_cashout IS NOT NULL
+        AND auto_cashout <= $2
+      ORDER BY id ASC
+    `, [roundId, currentMultiplier]);
+
+    for (const bet of automaticBets.rows) {
+      if (game.phase !== "running" || game.roundId !== roundId) {
+        return;
+      }
+
       try {
         await cashoutBet(
-          Number(bet.id), Number(bet.user_id),
-          Number(bet.auto_cashout), roundId
+          Number(bet.id),
+          Number(bet.user_id),
+          Number(bet.auto_cashout),
+          roundId
         );
       } catch (err) {
-        if (err.message !== "این دور دیگر فعال نیست." && err.message !== "شرط فعال پیدا نشد.") {
-          console.error("برداشت خودکار:", err.message);
-        }
+        console.error("Automatic cashout:", err.message);
       }
     }
-    await sleep(100);
+
+  } catch (err) {
+    console.error("Game tick error:", err);
+  }
+
+  if (game.phase === "running" && game.roundId === roundId) {
+    setTimeout(() => {
+      gameTick();
+    }, 200);
   }
 }
 
+
 async function beginRound() {
-  if (game.phase !== "waiting" || !game.roundId) return;
   const roundId = game.roundId;
-  const started = await pool.query(`
-    UPDATE rounds SET status = 'running', started_at = NOW()
-    WHERE id = $1 AND status = 'waiting' RETURNING id
+
+  if (!roundId || game.phase !== "waiting") {
+    return;
+  }
+
+  const result = await pool.query(`
+    UPDATE rounds
+    SET status = 'running', started_at = NOW()
+    WHERE id = $1 AND status = 'waiting'
+    RETURNING started_at
   `, [roundId]);
-  if (!started.rowCount) return;
+
+  if (!result.rowCount) {
+    return;
+  }
+
   game.phase = "running";
+  game.multiplier = 1;
   game.startedAt = Date.now();
-  gameTick().catch(err => console.error("gameTick:", err));
+
+  console.log("Round started:", roundId);
+
+  gameTick();
 }
+
 
 async function recoverUnfinishedRounds() {
   const client = await pool.connect();
+
   try {
     await client.query("BEGIN");
-    const unfinished = await client.query(`
-      SELECT id FROM rounds WHERE status IN ('waiting', 'running') FOR UPDATE
+
+    const activeBets = await client.query(`
+      SELECT b.id, b.user_id, b.amount
+      FROM bets b
+      JOIN rounds r ON r.id = b.round_id
+      WHERE b.status = 'active'
+        AND r.status IN ('waiting', 'running')
+      FOR UPDATE OF b
     `);
-    for (const round of unfinished.rows) {
-      const bets = await client.query(`
-        SELECT user_id, amount FROM bets
-        WHERE round_id = $1 AND status = 'active' FOR UPDATE
-      `, [round.id]);
-      for (const bet of bets.rows) {
-        const refund = Number(bet.amount);
-        const u = await client.query(`
-          UPDATE users SET balance = balance + $1 WHERE id = $2 RETURNING balance
-        `, [refund, bet.user_id]);
-        if (u.rowCount) {
-          await client.query(`
-            INSERT INTO ledger(user_id, type, note, amount, balance_after)
-            VALUES ($1, 'refund', 'بازگشت شرط دور ناتمام', $2, $3)
-          `, [bet.user_id, refund, Number(u.rows[0].balance)]);
-        }
+
+    for (const bet of activeBets.rows) {
+      const refund = Number(bet.amount);
+
+      const user = await client.query(`
+        UPDATE users
+        SET balance = balance + $1
+        WHERE id = $2
+        RETURNING balance
+      `, [refund, bet.user_id]);
+
+      if (user.rowCount) {
+        await client.query(`
+          INSERT INTO ledger(
+            user_id, type, note, amount, balance_after
+          )
+          VALUES (
+            $1, 'refund', 'بازگشت شرط دور ناتمام', $2, $3
+          )
+        `, [
+          bet.user_id,
+          refund,
+          Number(user.rows[0].balance)
+        ]);
       }
-      await client.query(`
-        UPDATE bets SET status = 'cancelled'
-        WHERE round_id = $1 AND status = 'active'
-      `, [round.id]);
-      await client.query(`
-        UPDATE rounds SET status = 'cancelled', ended_at = NOW() WHERE id = $1
-      `, [round.id]);
     }
+
+    await client.query(`
+      UPDATE bets
+      SET status = 'cancelled'
+      WHERE status = 'active'
+        AND round_id IN (
+          SELECT id FROM rounds
+          WHERE status IN ('waiting', 'running')
+        )
+    `);
+
+    await client.query(`
+      UPDATE rounds
+      SET status = 'cancelled', ended_at = NOW()
+      WHERE status IN ('waiting', 'running')
+    `);
+
     await client.query("COMMIT");
+
+    console.log("Unfinished rounds recovered.");
+
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});
     throw err;
@@ -487,21 +581,37 @@ async function recoverUnfinishedRounds() {
     client.release();
   }
 }
-
-// ---------------- AUTH: EMAIL REGISTRATION / LOGIN ----------------
-
 app.post("/api/email/send-code", async (req, res) => {
   try {
     const email = String(req.body.email || "").trim().toLowerCase();
     const password = req.body.password;
-    if (!validEmail(email)) return res.status(400).json({ error: "آدرس ایمیل معتبر نیست." });
-    if (!validPassword(password)) {
-      return res.status(400).json({ error: "رمز عبور باید حداقل ۸ و حداکثر ۱۰۰ کاراکتر باشد." });
-    }
-    if (!resend) return res.status(503).json({ error: "سرویس ارسال ایمیل تنظیم نشده است." });
 
-    const exists = await pool.query("SELECT id FROM users WHERE LOWER(email) = LOWER($1)", [email]);
-    if (exists.rowCount) return res.status(409).json({ error: "این ایمیل قبلاً ثبت شده است. از بخش ورود استفاده کنید." });
+    if (!validEmail(email)) {
+      return res.status(400).json({ error: "آدرس ایمیل معتبر نیست." });
+    }
+
+    if (!validPassword(password)) {
+      return res.status(400).json({
+        error: "رمز عبور باید حداقل ۸ و حداکثر ۱۰۰ کاراکتر باشد."
+      });
+    }
+
+    if (!resend) {
+      return res.status(503).json({
+        error: "سرویس ارسال ایمیل تنظیم نشده است."
+      });
+    }
+
+    const exists = await pool.query(
+      "SELECT id FROM users WHERE LOWER(email) = LOWER($1)",
+      [email]
+    );
+
+    if (exists.rowCount) {
+      return res.status(409).json({
+        error: "این ایمیل قبلاً ثبت شده است. از بخش ورود استفاده کنید."
+      });
+    }
 
     const code = String(crypto.randomInt(100000, 1000000));
     const hash = emailCodeHash(email, code);
@@ -510,7 +620,8 @@ app.post("/api/email/send-code", async (req, res) => {
     const saved = await pool.query(`
       INSERT INTO email_verifications
         (email, code_hash, purpose, payload, expires_at, attempts, last_sent_at)
-      VALUES ($1, $2, 'register', $3::jsonb, NOW() + INTERVAL '5 minutes', 0, NOW())
+      VALUES ($1, $2, 'register', $3::jsonb,
+        NOW() + INTERVAL '5 minutes', 0, NOW())
       ON CONFLICT (email) DO UPDATE SET
         code_hash = EXCLUDED.code_hash,
         purpose = EXCLUDED.purpose,
@@ -518,10 +629,16 @@ app.post("/api/email/send-code", async (req, res) => {
         expires_at = EXCLUDED.expires_at,
         attempts = 0,
         last_sent_at = NOW()
-      WHERE email_verifications.last_sent_at <= NOW() - INTERVAL '60 seconds'
+      WHERE email_verifications.last_sent_at
+        <= NOW() - INTERVAL '60 seconds'
       RETURNING email
     `, [email, hash, JSON.stringify({ passwordHash })]);
-    if (!saved.rowCount) return res.status(429).json({ error: "برای ارسال دوباره کد، یک دقیقه صبر کنید." });
+
+    if (!saved.rowCount) {
+      return res.status(429).json({
+        error: "برای ارسال دوباره کد، یک دقیقه صبر کنید."
+      });
+    }
 
     try {
       const result = await resend.emails.send({
@@ -529,21 +646,42 @@ app.post("/api/email/send-code", async (req, res) => {
         to: email,
         subject: "کد تأیید CRASH NEON",
         text: `کد تأیید شما: ${code}\nاین کد تا ۵ دقیقه معتبر است.`,
-        html: `<div dir="rtl" style="font-family:Arial,sans-serif"><h2>CRASH NEON</h2><p>کد تأیید شما:</p><div style="font-size:30px;font-weight:bold;letter-spacing:8px">${code}</div><p>این کد تا ۵ دقیقه معتبر است.</p></div>`
+        html: `
+          <div dir="rtl" style="font-family:Arial,sans-serif">
+            <h2>CRASH NEON</h2>
+            <p>کد تأیید شما:</p>
+            <div style="font-size:30px;font-weight:bold;letter-spacing:8px">
+              ${code}
+            </div>
+            <p>این کد تا ۵ دقیقه معتبر است.</p>
+          </div>
+        `
       });
+
       if (result.error) throw result.error;
     } catch (err) {
       console.error("Resend email error:", err);
-      await pool.query("DELETE FROM email_verifications WHERE email = $1 AND code_hash = $2", [email, hash]);
-      return res.status(502).json({ error: "ارسال ایمیل انجام نشد. تنظیمات فرستنده ایمیل را بررسی کنید." });
+
+      await pool.query(
+        "DELETE FROM email_verifications WHERE email = $1 AND code_hash = $2",
+        [email, hash]
+      );
+
+      return res.status(502).json({
+        error: "ارسال ایمیل انجام نشد. تنظیمات فرستنده ایمیل را بررسی کنید."
+      });
     }
-    res.json({ success: true });
+
+    return res.json({ success: true });
+
   } catch (err) {
     console.error("Email code send error:", err);
-    res.status(500).json({ error: "خطا در ارسال کد تأیید." });
+    return res.status(500).json({
+      error: "خطا در ارسال کد تأیید."
+    });
   }
 });
-
+     
 app.post("/api/email/verify", async (req, res) => {
   const email = String(req.body.email || "").trim().toLowerCase();
   const code = String(req.body.code || "").trim();
