@@ -1143,18 +1143,25 @@ app.use((err, req, res, next) => {
 
 // ---------------- START SERVER ----------------
 
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`CRASH NEON is running on port ${PORT}`);
+});
+
 async function startServer() {
-  try {
-    await pool.query("SELECT 1");
-    await initializeDatabase();
-    await recoverUnfinishedRounds();
-    await startRound();
-    app.listen(PORT, "0.0.0.0", () => {
-      console.log(`CRASH NEON is running on port ${PORT}`);
-    });
-  } catch (err) {
-    console.error("CRASH NEON startup failed:", err);
-    process.exit(1);
+  while (true) {
+    try {
+      console.log("Connecting to database...");
+      await pool.query("SELECT 1");
+      await initializeDatabase();
+      await recoverUnfinishedRounds();
+      await startRound();
+      console.log("CRASH NEON database and game are ready.");
+      return;
+    } catch (err) {
+      console.error("CRASH NEON startup error:", err.message);
+      console.log("Retrying startup in 5 seconds...");
+      await new Promise(resolve => setTimeout(resolve, 5000));
+    }
   }
 }
 startServer();
