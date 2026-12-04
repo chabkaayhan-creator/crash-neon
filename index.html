@@ -22,33 +22,43 @@
 
   <main class="container">
 
-    <!-- ورود و ثبت‌نام -->
-    <section id="authPanel" class="panel auth">
-      <h2>ورود به CRASH NEON</h2>
 
-      <input
-        id="username"
-        type="text"
-        placeholder="نام کاربری"
-        autocomplete="username"
-        maxlength="24"
-      >
+<!-- ورود و ثبت‌نام -->
+<section id="authPanel" class="panel auth">
+  <h2>ورود به CRASH NEON</h2>
 
-      <input
-        id="password"
-        type="password"
-        placeholder="رمز عبور"
-        autocomplete="current-password"
-        maxlength="100"
-      >
+  <input
+    id="username"
+    type="email"
+    placeholder="آدرس ایمیل"
+    autocomplete="email"
+    maxlength="254"
+  >
 
-      <div class="buttons">
-        <button id="loginBtn">ورود</button>
-        <button id="registerBtn" class="secondary">ثبت‌نام</button>
-      </div>
+  <input
+    id="password"
+    type="password"
+    placeholder="رمز عبور"
+    autocomplete="current-password"
+    maxlength="100"
+  >
 
-      <p id="authMessage" class="message" aria-live="polite"></p>
-    </section>
+  <input
+    id="verificationCode"
+    type="text"
+    inputmode="numeric"
+    maxlength="6"
+    placeholder="کد ۶ رقمی ارسال‌شده به ایمیل"
+    class="hidden"
+  >
+
+  <div class="buttons">
+    <button id="loginBtn">ورود</button>
+    <button id="registerBtn" class="secondary">ثبت‌نام</button>
+  </div>
+
+  <p id="authMessage" class="message" aria-live="polite"></p>
+</section>
 
     <!-- محیط بازی -->
     <section id="gamePanel" class="hidden">
