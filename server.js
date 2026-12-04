@@ -51,7 +51,9 @@ const pool = new Pool({
   ssl: { rejectUnauthorized: false },
   max: 10,
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 10000
+  connectionTimeoutMillis: 10000,
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10000
 });
 pool.on("error", err => console.error("PostgreSQL idle connection error:", err.message));
 
@@ -381,6 +383,18 @@ async function startRound() {
   setTimeout(() => beginRound().catch(err => console.error("beginRound:", err)), 5000);
 }
 
+async function retryStartRound(previousRoundId) {
+  if (game.roundId !== previousRoundId || game.phase !== "crashed") return;
+
+  try {
+    await startRound();
+  } catch (err) {
+    console.error("Next round error; retrying in 5 seconds:", err.message);
+    if (game.roundId === previousRoundId && game.phase === "crashed") {
+      setTimeout(() => retryStartRound(previousRoundId), 5000);
+    }
+  }
+}
 async function cashoutBet(betId, userId, multiplier, roundId) {
   const client = await pool.connect();
   try {
@@ -479,11 +493,7 @@ async function finishRound(roundId) {
       if (!game.nextRoundScheduled) {
         game.nextRoundScheduled = true;
 
-        setTimeout(() => {
-          startRound().catch(err =>
-            console.error("Next round error:", err)
-          );
-        }, 3000);
+        setTimeout(() => retryStartRound(roundId), 3000)
       }
     }
 
