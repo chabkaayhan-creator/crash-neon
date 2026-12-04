@@ -780,20 +780,24 @@ app.post("/api/email/send-code", async (req, res) => {
 });
 
 // تأیید کد و ساخت حساب با موجودی اولیه صفر
+
 app.post("/api/email/verify", async (req, res) => {
   const email = String(req.body.email || "").trim().toLowerCase();
   const code = String(req.body.code || "").trim();
 
   if (!validEmail(email) || !/^\d{6}$/.test(code)) {
-    return res.status(400).json({ error: "ایمیل یا کد تأیید نامعتبر است." });
+    return res.status(400).json({
+      error: "ایمیل یا کد تأیید نامعتبر است."
+    });
   }
 
   let client;
-  let createdUser = null;
+  let transactionOpen = false;
 
   try {
     client = await pool.connect();
     await client.query("BEGIN");
+    transactionOpen = true;
 
     const verification = await client.query(`
       SELECT code_hash, payload, expires_at, attempts
@@ -804,6 +808,7 @@ app.post("/api/email/verify", async (req, res) => {
 
     if (!verification.rowCount) {
       await client.query("ROLLBACK");
+      transactionOpen = false;
       return res.status(400).json({
         error: "کد تأیید پیدا نشد؛ دوباره درخواست کد بدهید."
       });
@@ -812,16 +817,26 @@ app.post("/api/email/verify", async (req, res) => {
     const record = verification.rows[0];
 
     if (new Date(record.expires_at).getTime() <= Date.now()) {
-      await client.query("DELETE FROM email_verifications WHERE email = $1", [email]);
+      await client.query(
+        "DELETE FROM email_verifications WHERE email = $1",
+        [email]
+      );
       await client.query("COMMIT");
+      transactionOpen = false;
+
       return res.status(400).json({
         error: "اعتبار کد تمام شده است؛ کد جدید بگیرید."
       });
     }
 
     if (Number(record.attempts) >= 5) {
-      await client.query("DELETE FROM email_verifications WHERE email = $1", [email]);
+      await client.query(
+        "DELETE FROM email_verifications WHERE email = $1",
+        [email]
+      );
       await client.query("COMMIT");
+      transactionOpen = false;
+
       return res.status(429).json({
         error: "تعداد تلاش‌ها بیش از حد مجاز است؛ کد جدید بگیرید."
       });
@@ -830,6 +845,7 @@ app.post("/api/email/verify", async (req, res) => {
     const submittedHash = emailCodeHash(email, code);
     const expected = Buffer.from(record.code_hash, "hex");
     const submitted = Buffer.from(submittedHash, "hex");
+
     const valid = expected.length === submitted.length &&
       crypto.timingSafeEqual(expected, submitted);
 
@@ -842,19 +858,33 @@ app.post("/api/email/verify", async (req, res) => {
       `, [email]);
 
       if (Number(attemptResult.rows[0].attempts) >= 5) {
-        await client.query("DELETE FROM email_verifications WHERE email = $1", [email]);
+        await client.query(
+          "DELETE FROM email_verifications WHERE email = $1",
+          [email]
+        );
       }
 
       await client.query("COMMIT");
-      return res.status(400).json({ error: "کد تأیید اشتباه است." });
+      transactionOpen = false;
+
+      return res.status(400).json({
+        error: "کد تأیید اشتباه است."
+      });
     }
 
     const passwordHash = record.payload?.passwordHash;
-    if (typeof passwordHash !== "string" || !passwordHash.startsWith("$2")) {
-      throw new Error("اطلاعات ثبت‌نام معتبر نیست؛ دوباره ثبت‌نام کنید.");
+
+    if (
+      typeof passwordHash !== "string" ||
+      !passwordHash.startsWith("$2")
+    ) {
+      throw new Error(
+        "اطلاعات ثبت‌نام معتبر نیست؛ دوباره ثبت‌نام کنید."
+      );
     }
 
     const username = "email_" + crypto.randomBytes(8).toString("hex");
+
     const created = await client.query(`
       INSERT INTO users (username, email, password_hash, balance)
       VALUES ($1, $2, $3, 0)
@@ -866,48 +896,41 @@ app.post("/api/email/verify", async (req, res) => {
       [email]
     );
 
-    await client.query(
-      "UPDATE users SET last_seen = NOW() WHERE id = $1",
-      [created.rows[0].id]
-    );
-
     await client.query("COMMIT");
-    createdUser = created.rows[0];
-
-    try {
-      await regenerateSession(req, { userId: Number(createdUser.id) });
-    } catch (sessionError) {
-      console.error("Session save error after email registration:", sessionError);
-      return res.status(500).json({
-        error: "حساب ساخته شد، اما ورود خودکار انجام نشد. لطفاً با ایمیل و رمز عبور وارد شوید."
-      });
-    }
+    transactionOpen = false;
 
     return res.json({
       success: true,
+      message: "حساب شما ساخته شد. حالا با ایمیل و رمز عبور وارد شوید.",
       user: {
-        id: Number(createdUser.id),
-        username: createdUser.username,
-        balance: Number(createdUser.balance),
-        coins: Number(createdUser.balance)
+        id: Number(created.rows[0].id),
+        username: created.rows[0].username,
+        balance: Number(created.rows[0].balance),
+        coins: Number(created.rows[0].balance)
       }
     });
+
   } catch (error) {
-    if (client) await client.query("ROLLBACK").catch(() => {});
+    if (client && transactionOpen) {
+      await client.query("ROLLBACK").catch(() => {});
+    }
+
     if (error.code === "23505") {
       return res.status(409).json({
-        error: "این ایمیل یا نام کاربری قبلاً ثبت شده است."
+        error: "این ایمیل قبلاً ثبت شده است."
       });
     }
+
     console.error("Email verification error:", error);
+
     return res.status(500).json({
-      error: error.message || "تأیید ایمیل ناموفق بود."
+      error: "تأیید ایمیل ناموفق بود."
     });
+
   } finally {
     if (client) client.release();
   }
 });
-
 app.post("/api/register", async (req, res) => {
   try {
     const { username, password } = req.body;
