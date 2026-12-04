@@ -70,6 +70,25 @@ function updateRocket(multiplier) {
   rocket.style.left = position + "%";
 }
 
+function animateGameDisplay() {
+  const data = latestGame;
+  let multiplier = Number(data?.multiplier || 1);
+
+  if (data?.phase === "running" && Number.isFinite(Number(data.startedAt))) {
+    const elapsed = Math.max(0, Date.now() - Number(data.startedAt));
+    multiplier = Number(Math.exp(elapsed / 10000).toFixed(2));
+    if (Number.isFinite(Number(data.crashAt))) {
+      multiplier = Math.min(multiplier, Number(data.crashAt));
+    }
+  }
+
+  const display = $("multiplier");
+  if (display) display.textContent = multiplier.toFixed(2) + "x";
+  updateRocket(multiplier);
+  requestAnimationFrame(animateGameDisplay);
+}
+
+requestAnimationFrame(animateGameDisplay);
 function renderHistory(history) {
   const container = $("history");
   if (!container) return;
@@ -141,11 +160,6 @@ async function refresh() {
       if (currentUser) updateBalance(data.balance);
     }
 
-    const multiplier = Number(data.multiplier || 1);
-
-    if ($("multiplier")) {
-      $("multiplier").textContent = multiplier.toFixed(2) + "x";
-    }
 
     const statuses = {
       waiting: "در انتظار شروع دور بعدی...",
@@ -161,7 +175,6 @@ async function refresh() {
       $("plannedCrashNotice").textContent = "";
     }
 
-    updateRocket(multiplier);
     updateBetInterface(data);
     renderHistory(data.history);
 
