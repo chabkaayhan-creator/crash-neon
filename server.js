@@ -8,6 +8,7 @@ const crypto = require("crypto");
 const path = require("path");
 const { Pool } = require("pg");
 const { Resend } = require("resend");
+const nodemailer = require("nodemailer");
 
 const app = express();
 const PORT = Number(process.env.PORT) || 5000;
@@ -17,6 +18,20 @@ const ADMIN_USERNAME = process.env.ADMIN_USERNAME;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 const RESEND_FROM_EMAIL = process.env.RESEND_FROM_EMAIL || "onboarding@resend.dev";
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
+
+const GMAIL_USER = (process.env.GMAIL_USER || "").trim();
+const GMAIL_APP_PASSWORD = (process.env.GMAIL_APP_PASSWORD || "").replace(/\\s/g, "");
+const gmailTransport = GMAIL_USER && GMAIL_APP_PASSWORD
+  ? nodemailer.createTransport({
+      host: "smtp.gmail.com",
+      port: 465,
+      secure: true,
+      auth: { user: GMAIL_USER, pass: GMAIL_APP_PASSWORD },
+      connectionTimeout: 15000,
+      greetingTimeout: 15000,
+      socketTimeout: 20000
+    })
+  : null;
 
 if (!DATABASE_URL || !SESSION_SECRET || !ADMIN_USERNAME || !ADMIN_PASSWORD) {
   throw new Error("متغیرهای محیطی DATABASE_URL، SESSION_SECRET، ADMIN_USERNAME و ADMIN_PASSWORD باید تنظیم شوند.");
@@ -112,6 +127,51 @@ function regenerateSession(req, values) {
 }
 function emailCodeHash(email, code) {
   return crypto.createHmac("sha256", SESSION_SECRET).update(`${email}:${code}`).digest("hex");
+}
+
+async function sendVerificationEmail(email, code) {
+  const subject = "کد تأیید CRASH NEON";
+  const text = `کد تأیید شما: ${code}\\nاین کد تا ۵ دقیقه معتبر است.`;
+  const html = `
+    <div dir="rtl" style="font-family:Arial,sans-serif">
+      <h2>CRASH NEON</h2>
+      <p>کد تأیید شما:</p>
+      <div style="font-size:30px;font-weight:bold;letter-spacing:8px">${code}</div>
+      <p>این کد تا ۵ دقیقه معتبر است.</p>
+    </div>
+  `;
+
+  if (gmailTransport) {
+    try {
+      await gmailTransport.sendMail({
+        from: `"CRASH NEON" <${GMAIL_USER}>`,
+        to: email,
+        subject,
+        text,
+        html
+      });
+      console.log("Verification email sent with Gmail.");
+      return;
+    } catch (gmailError) {
+      console.error("Gmail SMTP send failed:", gmailError.message);
+      if (!resend) throw gmailError;
+    }
+  }
+
+  if (resend) {
+    const result = await resend.emails.send({
+      from: RESEND_FROM_EMAIL,
+      to: email,
+      subject,
+      text,
+      html
+    });
+    if (result.error) throw result.error;
+    console.log("Verification email sent with Resend.");
+    return;
+  }
+
+  throw new Error("No email provider is configured.");
 }
 function randomCrash(min, max) {
   const value = crypto.randomInt(100, 1000000) / 1000000;
@@ -596,9 +656,9 @@ app.post("/api/email/send-code", async (req, res) => {
       });
     }
 
-    if (!resend) {
+    if (!gmailTransport && !resend) {
       return res.status(503).json({
-        error: "سرویس ارسال ایمیل تنظیم نشده است."
+        error: "سرویس ارسال ایمیل تنظیم نشده است. تنظیمات Gmail یا Resend را بررسی کنید."
       });
     }
 
@@ -641,26 +701,9 @@ app.post("/api/email/send-code", async (req, res) => {
     }
 
     try {
-      const result = await resend.emails.send({
-        from: RESEND_FROM_EMAIL,
-        to: email,
-        subject: "کد تأیید CRASH NEON",
-        text: `کد تأیید شما: ${code}\nاین کد تا ۵ دقیقه معتبر است.`,
-        html: `
-          <div dir="rtl" style="font-family:Arial,sans-serif">
-            <h2>CRASH NEON</h2>
-            <p>کد تأیید شما:</p>
-            <div style="font-size:30px;font-weight:bold;letter-spacing:8px">
-              ${code}
-            </div>
-            <p>این کد تا ۵ دقیقه معتبر است.</p>
-          </div>
-        `
-      });
-
-      if (result.error) throw result.error;
+      await sendVerificationEmail(email, code);
     } catch (err) {
-      console.error("Resend email error:", err);
+      console.error("Verification email delivery failed:", err.message);
 
       await pool.query(
         "DELETE FROM email_verifications WHERE email = $1 AND code_hash = $2",
@@ -668,7 +711,7 @@ app.post("/api/email/send-code", async (req, res) => {
       );
 
       return res.status(502).json({
-        error: "ارسال ایمیل انجام نشد. تنظیمات فرستنده ایمیل را بررسی کنید."
+        error: "ارسال ایمیل انجام نشد. تنظیمات Gmail یا Resend را بررسی کنید."
       });
     }
 
