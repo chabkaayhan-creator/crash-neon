@@ -252,7 +252,7 @@ async function initializeDatabase() {
   await pool.query(`
     INSERT INTO app_settings(key, value)
     VALUES ('admin_password_hash', $1)
-    ON CONFLICT (key) DO NOTHING
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
   `, [adminHash]);
 }
 
