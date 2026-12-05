@@ -131,15 +131,20 @@ function emailCodeHash(email, code) {
   return crypto.createHmac("sha256", SESSION_SECRET).update(`${email}:${code}`).digest("hex");
 }
 
-async function sendVerificationEmail(email, code) {
-  const subject = "کد تأیید CRASH NEON";
-  const text = `کد تأیید شما: ${code}\\nاین کد تا ۵ دقیقه معتبر است.`;
+async function sendVerificationEmail(email, code, purpose = "register") {
+  const isReset = purpose === "reset";
+  const subject = isReset ? "بازیابی رمز عبور CRASH NEON" : "کد تأیید CRASH NEON";
+  const heading = isReset ? "کد بازیابی رمز عبور شما:" : "کد تأیید شما:";
+  const note = isReset
+    ? "این کد تا ۵ دقیقه معتبر است. اگر شما درخواست بازیابی نداده‌اید، این ایمیل را نادیده بگیرید."
+    : "این کد تا ۵ دقیقه معتبر است.";
+  const text = heading + " " + code + "\n" + note;
   const html = `
     <div dir="rtl" style="font-family:Arial,sans-serif">
       <h2>CRASH NEON</h2>
-      <p>کد تأیید شما:</p>
+      <p>${heading}</p>
       <div style="font-size:30px;font-weight:bold;letter-spacing:8px">${code}</div>
-      <p>این کد تا ۵ دقیقه معتبر است.</p>
+      <p>${note}</p>
     </div>
   `;
 
@@ -152,7 +157,7 @@ async function sendVerificationEmail(email, code) {
         text,
         html
       });
-      console.log("Verification email sent with Gmail.");
+      console.log(isReset ? "Password reset email sent with Gmail." : "Verification email sent with Gmail.");
       return;
     } catch (gmailError) {
       console.error("Gmail SMTP send failed:", gmailError.message);
@@ -169,7 +174,7 @@ async function sendVerificationEmail(email, code) {
       html
     });
     if (result.error) throw result.error;
-    console.log("Verification email sent with Resend.");
+    console.log(isReset ? "Password reset email sent with Resend." : "Verification email sent with Resend.");
     return;
   }
 
@@ -859,6 +864,145 @@ app.post("/api/email/verify", async (req, res) => {
 });
 
 // ثبت‌نام قدیمی غیرفعال است؛ مسیر جدید از طریق کد ایمیل انجام می‌شود.
+
+app.post("/api/password/forgot", async (req, res) => {
+  const email = typeof req.body.email === "string"
+    ? req.body.email.trim().toLowerCase() : "";
+
+  if (!validEmail(email)) {
+    return res.status(400).json({ error: "Invalid email address." });
+  }
+
+  try {
+    if (!gmailTransport && !resend) {
+      return res.status(503).json({ error: "Email service is unavailable." });
+    }
+
+    const user = await pool.query(
+      "SELECT id FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1",
+      [email]
+    );
+
+    if (user.rowCount) {
+      const code = String(crypto.randomInt(100000, 1000000));
+      const hash = emailCodeHash(email, code);
+
+      const saved = await pool.query(`
+        INSERT INTO email_verifications
+          (email, code_hash, purpose, payload, expires_at, attempts, last_sent_at)
+        VALUES ($1, $2, 'reset', NULL, NOW() + INTERVAL '5 minutes', 0, NOW())
+        ON CONFLICT (email) DO UPDATE SET
+          code_hash = EXCLUDED.code_hash,
+          purpose = 'reset',
+          payload = NULL,
+          expires_at = EXCLUDED.expires_at,
+          attempts = 0,
+          last_sent_at = NOW()
+        WHERE email_verifications.last_sent_at <= NOW() - INTERVAL '60 seconds'
+        RETURNING email
+      `, [email, hash]);
+
+      if (saved.rowCount) {
+        try {
+          await sendVerificationEmail(email, code, "reset");
+        } catch (mailError) {
+          console.error("Password reset email failed:", mailError.message);
+          await pool.query(
+            "DELETE FROM email_verifications WHERE email = $1 AND code_hash = $2",
+            [email, hash]
+          );
+        }
+      }
+    }
+
+    return res.json({
+      success: true,
+      message: "If the account exists, a recovery code will be sent to its email."
+    });
+  } catch (err) {
+    console.error("Password recovery request error:", err);
+    return res.status(500).json({ error: "Password recovery request failed." });
+  }
+});
+
+app.post("/api/password/reset", async (req, res) => {
+  const email = typeof req.body.email === "string"
+    ? req.body.email.trim().toLowerCase() : "";
+  const code = String(req.body.code || "").trim();
+  const newPassword = req.body.newPassword;
+
+  if (!validEmail(email) || !/^\d{6}$/.test(code) || !validPassword(newPassword)) {
+    return res.status(400).json({ error: "Invalid email, code, or password." });
+  }
+
+  const client = await pool.connect();
+  let open = false;
+
+  try {
+    await client.query("BEGIN");
+    open = true;
+
+    const found = await client.query(`
+      SELECT code_hash, expires_at, attempts
+      FROM email_verifications
+      WHERE email = $1 AND purpose = 'reset'
+      FOR UPDATE
+    `, [email]);
+
+    if (!found.rowCount) {
+      await client.query("ROLLBACK");
+      open = false;
+      return res.status(400).json({ error: "Invalid or expired recovery code." });
+    }
+
+    const row = found.rows[0];
+
+    if (new Date(row.expires_at).getTime() <= Date.now() || Number(row.attempts) >= 5) {
+      await client.query("DELETE FROM email_verifications WHERE email = $1", [email]);
+      await client.query("COMMIT");
+      open = false;
+      return res.status(400).json({ error: "Invalid or expired recovery code." });
+    }
+
+    const expected = Buffer.from(row.code_hash, "hex");
+    const submitted = Buffer.from(emailCodeHash(email, code), "hex");
+    const valid = expected.length === submitted.length &&
+      crypto.timingSafeEqual(expected, submitted);
+
+    if (!valid) {
+      await client.query(
+        "UPDATE email_verifications SET attempts = attempts + 1 WHERE email = $1",
+        [email]
+      );
+      await client.query("COMMIT");
+      open = false;
+      return res.status(400).json({ error: "Invalid or expired recovery code." });
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    const updated = await client.query(
+      "UPDATE users SET password_hash = $1 WHERE LOWER(email) = LOWER($2) RETURNING id",
+      [passwordHash, email]
+    );
+
+    await client.query("DELETE FROM email_verifications WHERE email = $1", [email]);
+    await client.query("COMMIT");
+    open = false;
+
+    if (!updated.rowCount) {
+      return res.status(400).json({ error: "Invalid or expired recovery code." });
+    }
+
+    return res.json({ success: true, message: "Password updated successfully." });
+  } catch (err) {
+    if (open) await client.query("ROLLBACK").catch(() => {});
+    console.error("Password reset error:", err);
+    return res.status(500).json({ error: "Password reset failed." });
+  } finally {
+    client.release();
+  }
+});
+
 app.post("/api/register", (req, res) => {
   res.status(410).json({
     success: false,

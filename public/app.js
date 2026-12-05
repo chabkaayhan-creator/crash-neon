@@ -280,6 +280,58 @@ $("registerBtn")?.addEventListener("click", async () => {
 });
 
 // خروج
+
+$("forgotPasswordBtn")?.addEventListener("click", () => {
+  $("resetEmail").value = $("username")?.value.trim() || "";
+  $("resetPanel")?.classList.remove("hidden");
+  showMessage("authMessage", "");
+});
+
+$("cancelResetBtn")?.addEventListener("click", () => {
+  $("resetPanel")?.classList.add("hidden");
+  showMessage("authMessage", "");
+});
+
+$("sendResetCodeBtn")?.addEventListener("click", async () => {
+  const email = $("resetEmail")?.value.trim().toLowerCase();
+
+  try {
+    if (!email) throw new Error("آدرس ایمیل را وارد کنید.");
+
+    await api("/api/password/forgot", "POST", { email });
+    showMessage("authMessage", "اگر این ایمیل در سامانه ثبت شده باشد، کد بازیابی برای آن ارسال می‌شود.");
+  } catch (error) {
+    showMessage("authMessage", error.message);
+  }
+});
+
+$("resetPasswordBtn")?.addEventListener("click", async () => {
+  const email = $("resetEmail")?.value.trim().toLowerCase();
+  const code = $("resetCode")?.value.trim();
+  const newPassword = $("resetPassword")?.value;
+
+  try {
+    if (!email || !/^\d{6}$/.test(code || "")) {
+      throw new Error("ایمیل و کد ۶ رقمی را درست وارد کنید.");
+    }
+    if (!newPassword || newPassword.length < 8 || newPassword.length > 100) {
+      throw new Error("رمز جدید باید بین ۸ تا ۱۰۰ کاراکتر باشد.");
+    }
+
+    await api("/api/password/reset", "POST", { email, code, newPassword });
+
+    $("username").value = email;
+    $("password").value = newPassword;
+    $("resetCode").value = "";
+    $("resetPassword").value = "";
+    $("resetPanel")?.classList.add("hidden");
+
+    showMessage("authMessage", "رمز عبور با موفقیت تغییر کرد. اکنون وارد شوید.");
+  } catch (error) {
+    showMessage("authMessage", error.message);
+  }
+});
+
 $("logoutBtn")?.addEventListener("click", async () => {
   try {
     await api("/api/logout", "POST");

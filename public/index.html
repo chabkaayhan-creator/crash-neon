@@ -30,6 +30,18 @@
         <button id="loginBtn">ورود</button>
         <button id="registerBtn" class="secondary">ثبت‌نام</button>
       </div>
+      <button id="forgotPasswordBtn" class="secondary" type="button">رمز عبورم را فراموش کرده‌ام</button>
+      <div id="resetPanel" class="hidden">
+        <h3>بازیابی رمز عبور</h3>
+        <input id="resetEmail" type="email" placeholder="آدرس ایمیل ثبت‌شده" autocomplete="email">
+        <input id="resetCode" type="text" inputmode="numeric" maxlength="6" placeholder="کد بازیابی ۶ رقمی">
+        <input id="resetPassword" type="password" placeholder="رمز عبور جدید (حداقل ۸ کاراکتر)" autocomplete="new-password">
+        <div class="buttons">
+          <button id="sendResetCodeBtn" type="button">ارسال کد بازیابی</button>
+          <button id="resetPasswordBtn" class="secondary" type="button">ثبت رمز جدید</button>
+          <button id="cancelResetBtn" class="secondary" type="button">بازگشت</button>
+        </div>
+      </div>
       <p id="authMessage" class="message"></p>
     </section>
 
