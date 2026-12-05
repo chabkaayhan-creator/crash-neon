@@ -675,3 +675,20 @@ footer {
     flex-basis: 58px;
   }
 }
+
+/* Telegram support button */
+.support-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  background: linear-gradient(135deg, #229ED9, #1476A8);
+  color: #fff;
+  font-weight: bold;
+  box-shadow: 0 0 14px rgba(34, 158, 217, .25);
+}
+
+.support-link:hover {
+  filter: brightness(1.15);
+  box-shadow: 0 0 20px rgba(34, 158, 217, .45);
+}
