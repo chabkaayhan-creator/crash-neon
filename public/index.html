@@ -17,6 +17,7 @@
     </div>
     <div id="account">
       <span id="balance">۰ ریال</span>
+      <button id="profileBtn" class="small secondary hidden" type="button">پروفایل</button>
       <button id="logoutBtn" class="small hidden">خروج</button>
     </div>
   </header>
@@ -116,6 +117,40 @@
       <div class="panel">
         <h3>تاریخچه دورها</h3>
         <div id="history" class="history"></div>
+      </div>
+    </section>
+    <section id="profilePanel" class="panel profile-panel hidden">
+      <div class="profile-heading">
+        <div class="profile-avatar" id="profileAvatar">👤</div>
+        <div>
+          <h2 id="profileUsername">پروفایل کاربر</h2>
+          <p id="profileEmail" class="profile-muted">ایمیل ثبت‌شده</p>
+        </div>
+      </div>
+      <div class="profile-balance">
+        <span>موجودی حساب</span>
+        <strong id="profileBalance">۰ ریال</strong>
+      </div>
+      <h3>آمار بازی</h3>
+      <div class="profile-stats">
+        <div class="profile-stat"><span>تعداد بازی‌ها</span><strong id="profileGames">۰</strong></div>
+        <div class="profile-stat"><span>برد موفق</span><strong id="profileWins">۰</strong></div>
+        <div class="profile-stat"><span>باخت</span><strong id="profileLosses">۰</strong></div>
+        <div class="profile-stat"><span>بهترین ضریب</span><strong id="profileBest">۰٫۰۰x</strong></div>
+        <div class="profile-stat"><span>مجموع شرط‌ها</span><strong id="profileWagered">۰ ریال</strong></div>
+        <div class="profile-stat"><span>مجموع پرداختی</span><strong id="profilePayout">۰ ریال</strong></div>
+      </div>
+      <div class="profile-joined">
+        <span>تاریخ عضویت:</span>
+        <strong id="profileJoined">—</strong>
+      </div>
+      <h3>۱۰ بازی اخیر</h3>
+      <div id="profileRecent" class="profile-recent">
+        <p class="profile-muted">هنوز سابقه‌ای ثبت نشده است.</p>
+      </div>
+      <p id="profileMessage" class="message" aria-live="polite"></p>
+      <div class="buttons">
+        <button id="backToGameBtn" type="button">بازگشت به بازی</button>
       </div>
     </section>
   </main>

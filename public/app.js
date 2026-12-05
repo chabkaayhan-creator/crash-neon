@@ -39,6 +39,11 @@ function setLoggedIn(user) {
   $("authPanel")?.classList.toggle("hidden", loggedIn);
   $("gamePanel")?.classList.toggle("hidden", !loggedIn);
   $("logoutBtn")?.classList.toggle("hidden", !loggedIn);
+  $("profileBtn")?.classList.toggle("hidden", !loggedIn);
+
+  if (!loggedIn) {
+    $("profilePanel")?.classList.add("hidden");
+  }
 
   updateBalance();
 }
@@ -58,6 +63,95 @@ function updateBalance(balance) {
   }
 }
 
+function profileNumber(value) {
+  return Number(value || 0).toLocaleString("fa-IR");
+}
+
+function formatProfileDate(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleDateString("fa-IR");
+}
+
+function renderProfile(data) {
+  const user = data.user || {};
+  const stats = data.stats || {};
+
+  $("profileUsername").textContent = user.username || "کاربر";
+  $("profileEmail").textContent = user.email || "ایمیل ثبت نشده";
+  $("profileBalance").textContent = rial(user.balance);
+  $("profileGames").textContent = profileNumber(stats.gamesPlayed);
+  $("profileWins").textContent = profileNumber(stats.wins);
+  $("profileLosses").textContent = profileNumber(stats.losses);
+  $("profileBest").textContent = Number(stats.bestMultiplier || 0).toFixed(2) + "x";
+  $("profileWagered").textContent = rial(stats.totalWagered);
+  $("profilePayout").textContent = rial(stats.totalPayout);
+  $("profileJoined").textContent = formatProfileDate(user.joinedAt);
+
+  const recent = $("profileRecent");
+  recent.replaceChildren();
+
+  if (!Array.isArray(data.recentGames) || data.recentGames.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "profile-muted";
+    empty.textContent = "هنوز سابقه بازی ثبت نشده است.";
+    recent.appendChild(empty);
+    return;
+  }
+
+  data.recentGames.forEach(game => {
+    const row = document.createElement("div");
+    row.className = "profile-game-row";
+
+    const info = document.createElement("div");
+    info.className = "profile-game-info";
+
+    const round = document.createElement("strong");
+    round.textContent = "دور " + profileNumber(game.roundId);
+
+    const amount = document.createElement("small");
+    amount.textContent = "مبلغ شرط: " + rial(game.amount);
+
+    const date = document.createElement("small");
+    date.textContent = formatProfileDate(game.createdAt);
+
+    info.append(round, amount, date);
+
+    const result = document.createElement("span");
+    const won = game.status === "cashed_out";
+    result.className = "profile-game-result " + (won ? "win" : "loss");
+    result.textContent = won
+      ? "برد · " + Number(game.multiplier || 0).toFixed(2) + "x"
+      : "باخت";
+
+    row.append(info, result);
+    recent.appendChild(row);
+  });
+}
+
+async function openProfile() {
+  if (!loggedIn) return;
+
+  $("gamePanel")?.classList.add("hidden");
+  $("profilePanel")?.classList.remove("hidden");
+  showMessage("profileMessage", "در حال دریافت اطلاعات پروفایل...");
+
+  try {
+    const data = await api("/api/profile");
+    renderProfile(data);
+    showMessage("profileMessage", "");
+  } catch (error) {
+    showMessage("profileMessage", error.message);
+  }
+}
+
+function closeProfile() {
+  $("profilePanel")?.classList.add("hidden");
+  if (loggedIn) $("gamePanel")?.classList.remove("hidden");
+}
+
+$("profileBtn")?.addEventListener("click", openProfile);
+$("backToGameBtn")?.addEventListener("click", closeProfile);
 function updateRocket(multiplier) {
   const rocket = document.querySelector(".rocket");
   if (!rocket) return;

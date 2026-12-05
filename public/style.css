@@ -498,3 +498,180 @@ footer {
     transition-duration: .01ms !important;
   }
 }
+/* ===== CRASH NEON USER PROFILE ===== */
+#account {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.profile-panel {
+  max-width: 760px;
+  margin: 24px auto;
+  border: 1px solid rgba(255, 38, 63, .35);
+  box-shadow: 0 0 25px rgba(255, 38, 63, .08);
+}
+
+.profile-heading {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.profile-avatar {
+  width: 68px;
+  height: 68px;
+  flex: 0 0 68px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 32px;
+  background: linear-gradient(145deg, #3b1019, #171018);
+  border: 2px solid var(--red);
+  box-shadow: 0 0 18px rgba(255, 38, 63, .3);
+}
+
+.profile-heading h2 {
+  margin: 0 0 7px;
+  color: #fff;
+}
+
+.profile-muted {
+  color: #92929f;
+  margin: 0;
+  font-size: 13px;
+}
+
+.profile-balance {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 18px;
+  margin: 20px 0;
+  border-radius: 13px;
+  background: linear-gradient(110deg, rgba(255, 38, 63, .15), rgba(20, 20, 27, .8));
+  border: 1px solid rgba(255, 38, 63, .25);
+}
+
+.profile-balance strong {
+  color: #ff5265;
+  font-size: 20px;
+}
+
+.profile-panel h3 {
+  margin: 25px 0 14px;
+  color: #ff5265;
+}
+
+.profile-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.profile-stat {
+  min-width: 0;
+  padding: 15px 12px;
+  border-radius: 12px;
+  background: #101016;
+  border: 1px solid #292933;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.profile-stat span,
+.profile-joined span {
+  color: #9999a5;
+  font-size: 12px;
+}
+
+.profile-stat strong {
+  color: #fff;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.profile-joined {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 16px 4px;
+  margin-top: 14px;
+  border-bottom: 1px solid #292933;
+}
+
+.profile-joined strong {
+  color: #ddd;
+}
+
+.profile-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.profile-game-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 13px;
+  border-radius: 10px;
+  background: #101016;
+  border: 1px solid #292933;
+}
+
+.profile-game-info {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.profile-game-info small {
+  color: #92929f;
+}
+
+.profile-game-result {
+  font-weight: bold;
+}
+
+.profile-game-result.win {
+  color: #43d69b;
+}
+
+.profile-game-result.loss {
+  color: #ff5265;
+}
+
+@media (max-width: 520px) {
+  .profile-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .profile-stat {
+    padding: 12px 9px;
+  }
+
+  .profile-stat strong {
+    font-size: 14px;
+  }
+
+  .profile-heading {
+    gap: 12px;
+  }
+
+  .profile-avatar {
+    width: 58px;
+    height: 58px;
+    flex-basis: 58px;
+  }
+}

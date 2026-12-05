@@ -1063,6 +1063,82 @@ app.get("/api/me", requireUser, async (req, res) => {
   }
 });
 
+
+app.get("/api/profile", requireUser, async (req, res) => {
+  try {
+    const userId = req.session.userId;
+
+    const userResult = await pool.query(
+      "SELECT id, username, email, balance, created_at FROM users WHERE id = $1",
+      [userId]
+    );
+
+    if (!userResult.rowCount) {
+      return res.status(404).json({ error: "حساب پیدا نشد." });
+    }
+
+    const statsResult = await pool.query(`
+      SELECT
+        (COUNT(*) FILTER (WHERE status IN ('cashed_out', 'lost')))::int AS games_played,
+        (COUNT(*) FILTER (WHERE status = 'cashed_out'))::int AS wins,
+        (COUNT(*) FILTER (WHERE status = 'lost'))::int AS losses,
+        COALESCE(SUM(amount) FILTER (WHERE status IN ('cashed_out', 'lost')), 0) AS total_wagered,
+        COALESCE(SUM(payout) FILTER (WHERE status = 'cashed_out'), 0) AS total_payout,
+        COALESCE(MAX(cashout_multiplier) FILTER (WHERE status = 'cashed_out'), 0) AS best_multiplier
+      FROM bets
+      WHERE user_id = $1
+    `, [userId]);
+
+    const recentResult = await pool.query(`
+      SELECT
+        b.id, b.round_id, b.amount, b.status,
+        b.cashout_multiplier, b.payout, b.created_at,
+        r.crash_point
+      FROM bets b
+      LEFT JOIN rounds r ON r.id = b.round_id
+      WHERE b.user_id = $1
+        AND b.status IN ('cashed_out', 'lost')
+      ORDER BY b.created_at DESC, b.id DESC
+      LIMIT 10
+    `, [userId]);
+
+    const u = userResult.rows[0];
+    const s = statsResult.rows[0];
+
+    res.json({
+      user: {
+        id: Number(u.id),
+        username: u.username,
+        email: u.email || null,
+        balance: Number(u.balance),
+        coins: Number(u.balance),
+        joinedAt: u.created_at
+      },
+      stats: {
+        gamesPlayed: Number(s.games_played),
+        wins: Number(s.wins),
+        losses: Number(s.losses),
+        totalWagered: Number(s.total_wagered),
+        totalPayout: Number(s.total_payout),
+        bestMultiplier: Number(s.best_multiplier)
+      },
+      recentGames: recentResult.rows.map(b => ({
+        id: Number(b.id),
+        roundId: Number(b.round_id),
+        amount: Number(b.amount),
+        status: b.status,
+        multiplier: b.cashout_multiplier == null ? null : Number(b.cashout_multiplier),
+        payout: Number(b.payout),
+        crashPoint: b.crash_point == null ? null : Number(b.crash_point),
+        createdAt: b.created_at
+      }))
+    });
+  } catch (err) {
+    console.error("profile:", err);
+    res.status(500).json({ error: "خطا در دریافت پروفایل." });
+  }
+});
+
 // ---------------- GAME API ----------------
 
 app.get("/api/game", async (req, res) => {
