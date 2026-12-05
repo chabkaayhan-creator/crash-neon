@@ -535,6 +535,7 @@ async function gameTick() {
 
   if (currentMultiplier >= game.crashAt) {
     game.multiplier = game.crashAt;
+    let retryDelay = 200;
 
     if (finishingRoundId !== roundId) {
       finishingRoundId = roundId;
@@ -542,13 +543,14 @@ async function gameTick() {
         await finishRound(roundId);
       } catch (err) {
         console.error("Finish round error:", err.message);
+        retryDelay = 3000;
       } finally {
         if (finishingRoundId === roundId) finishingRoundId = null;
       }
     }
 
     if (game.phase === "running" && game.roundId === roundId) {
-      setTimeout(() => gameTick().catch(err => console.error("Game tick:", err.message)), 200);
+      setTimeout(() => gameTick().catch(err => console.error("Game tick:", err.message)), retryDelay);
     }
     return;
   }
@@ -1187,6 +1189,7 @@ app.post("/api/admin/settings", requireAdmin, async (req, res) => {
 
 app.use((err, req, res, next) => {
   console.error("Server error:", err);
+    if (res.headersSent) return next(err);
   res.status(500).json({ error: "خطای داخلی سرور." });
 });
 
