@@ -380,9 +380,21 @@ async function startRound() {
     phase: "waiting", roundId, multiplier: 1, crashAt,
     startedAt: null, nextRoundScheduled: false, plannedCrash
   };
-  setTimeout(() => beginRound().catch(err => console.error("beginRound:", err)), 5000);
+  setTimeout(() => retryBeginRound(roundId), 5000);
 }
 
+async function retryBeginRound(roundId) {
+  if (game.roundId !== roundId || game.phase !== "waiting") return;
+
+  try {
+    await beginRound();
+  } catch (err) {
+    console.error("beginRound failed; retrying in 5 seconds:", err.message);
+    if (game.roundId === roundId && game.phase === "waiting") {
+      setTimeout(() => retryBeginRound(roundId), 5000);
+    }
+  }
+}
 async function retryStartRound(previousRoundId) {
   if (game.roundId !== previousRoundId || game.phase !== "crashed") return;
 
