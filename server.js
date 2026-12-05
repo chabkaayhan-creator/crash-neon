@@ -408,8 +408,9 @@ async function retryStartRound(previousRoundId) {
   }
 }
 async function cashoutBet(betId, userId, multiplier, roundId) {
-  const client = await pool.connect();
+  let client;
   try {
+    client = await pool.connect();
     await client.query("BEGIN");
     const round = await client.query(`
       SELECT id, status, crash_point FROM rounds WHERE id = $1 FOR UPDATE
@@ -455,18 +456,19 @@ async function cashoutBet(betId, userId, multiplier, roundId) {
     await client.query("COMMIT");
     return { payout, balance, multiplier };
   } catch (err) {
-    await client.query("ROLLBACK").catch(() => {});
+    if (client) await client.query("ROLLBACK").catch(() => {});
     throw err;
   } finally {
-    client.release();
+    if (client) client.release();
   }
 }
 
 async function finishRound(roundId) {
-  const client = await pool.connect();
+  let client;
   let finished = false;
 
   try {
+    client = await pool.connect();
     await client.query("BEGIN");
 
     const round = await client.query(`
@@ -512,10 +514,10 @@ async function finishRound(roundId) {
     return finished;
 
   } catch (err) {
-    await client.query("ROLLBACK").catch(() => {});
+    if (client) await client.query("ROLLBACK").catch(() => {});
     throw err;
   } finally {
-    client.release();
+    if (client) client.release();
   }
 }
 
@@ -942,9 +944,10 @@ app.post("/api/bet", requireUser, async (req, res) => {
     return res.status(400).json({ error: "ثبت شرط فقط قبل از شروع دور ممکن است." });
   }
 
-  const client = await pool.connect();
+  let client;
   let open = false;
   try {
+    client = await pool.connect();
     const roundId = game.roundId;
     await client.query("BEGIN"); open = true;
     const round = await client.query("SELECT id, status FROM rounds WHERE id = $1 FOR UPDATE", [roundId]);
@@ -973,7 +976,7 @@ app.post("/api/bet", requireUser, async (req, res) => {
     console.error("Bet error:", err);
     res.status(400).json({ error: err.message || "ثبت شرط ناموفق بود." });
   } finally {
-    client.release();
+    if (client) client.release();
   }
 });
 
