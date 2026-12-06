@@ -386,9 +386,9 @@ async function startRound() {
   await pool.query("UPDATE rounds SET crash_point = $1 WHERE id = $2", [crashAt, roundId]);
   game = {
     phase: "waiting", roundId, multiplier: 1, crashAt,
-    startedAt: null, startsAt: Date.now() + 5000, nextRoundAt: null, nextRoundScheduled: false, plannedCrash
+    startedAt: null, startsAt: Date.now() + 10000, nextRoundAt: null, nextRoundScheduled: false, plannedCrash
   };
-  setTimeout(() => retryBeginRound(roundId), 5000);
+  setTimeout(() => retryBeginRound(roundId), 10000);
 }
 
 async function retryBeginRound(roundId) {
@@ -629,7 +629,7 @@ async function beginRound() {
   game.startsAt = null;
   game.nextRoundAt = null;
   game.multiplier = 1;
-  game.startedAt = new Date(result.rows[0].started_at).getTime();
+  game.startedAt = Date.now();
 
   console.log("Round started:", roundId);
 
