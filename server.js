@@ -515,8 +515,8 @@ async function finishRound(roundId) {
       if (!game.nextRoundScheduled) {
         game.nextRoundScheduled = true;
 
-        game.nextRoundAt = Date.now() + 3000;
-        setTimeout(() => retryStartRound(roundId), 3000)
+        game.nextRoundAt = Date.now() + 1500;
+        setTimeout(() => retryStartRound(roundId), 1500)
       }
     }
 
