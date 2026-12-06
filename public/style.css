@@ -1198,3 +1198,13 @@ button:disabled {
   .countdown-label { font-size: 11px; }
   .countdown-number { font-size: 32px; }
 }
+/* CRASH NEON - stable multiplier track */
+.rocket {
+  transition: filter .2s ease !important;
+  will-change: left, filter;
+}
+
+.track-line {
+  transform-origin: left center;
+  transition: none !important;
+}

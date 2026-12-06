@@ -404,15 +404,34 @@ function closeProfile() {
 $("profileBtn")?.addEventListener("click", openProfile);
 $("backToGameBtn")?.addEventListener("click", closeProfile);
 function updateRocket(multiplier) {
-  const rocket = document.querySelector(".rocket");
-  if (!rocket) return;
+  const track = document.querySelector(".track");
+  const rocket = track?.querySelector(".rocket");
+  if (!track || !rocket) return;
 
-  const position = Math.min(
-    90,
-    Math.max(8, 8 + (Number(multiplier) - 1) * 8)
-  );
+  const value = Number(multiplier);
+  const safeMultiplier = Number.isFinite(value) ? Math.max(1, value) : 1;
 
-  rocket.style.left = position + "%";
+  const progress = Math.min(1, Math.max(0, 1 - 1 / safeMultiplier));
+  const positionRatio = 0.08 + progress * 0.92;
+  const usableWidth = Math.max(0, track.clientWidth - rocket.offsetWidth);
+  const left = usableWidth * positionRatio;
+
+  const leftValue = left.toFixed(2) + "px";
+  if (rocket.style.left !== leftValue) {
+    rocket.style.left = leftValue;
+  }
+
+  const line = track.querySelector(".track-line");
+  if (line) {
+    const lineProgress = Math.min(
+      1,
+      Math.max(0, (left + rocket.offsetWidth / 2) / Math.max(1, track.clientWidth))
+    );
+    const transformValue = "scaleX(" + lineProgress + ")";
+    if (line.style.transform !== transformValue) {
+      line.style.transform = transformValue;
+    }
+  }
 }
 
 function animateGameDisplay() {
@@ -448,7 +467,11 @@ function animateGameDisplay() {
   }
 
   const display = $("multiplier");
-  if (display) display.textContent = multiplier.toFixed(2) + "x";
+  const multiplierText = multiplier.toFixed(2) + "x";
+  if (display && display.textContent !== multiplierText) {
+    display.textContent = multiplierText;
+  }
+
   updateRocket(multiplier);
   requestAnimationFrame(animateGameDisplay);
 }
