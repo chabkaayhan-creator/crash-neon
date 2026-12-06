@@ -850,7 +850,7 @@ async function init() {
 
   await refresh();
 
-  setInterval(refresh, 500);
+  setInterval(refresh, 1000);
 
   setInterval(async () => {
     if (!loggedIn) return;
