@@ -5,11 +5,15 @@ let loggedIn = false;
 let currentUser = null;
 let latestGame = null;
 let refreshBusy = false;
+let connectionLost = false;
 let soundEnabled = false;
 let audioContext = null;
 
 let audioBus = null;
 let audioMaster = null;
+let neonMotionOscillator = null;
+let neonMotionGain = null;
+let neonMotionFilter = null;
 
 function ensureAudio() {
   const AudioCtor = window.AudioContext || window.webkitAudioContext;
@@ -35,6 +39,76 @@ function ensureAudio() {
 
   if (audioContext.state === "suspended") audioContext.resume();
   return audioContext;
+}
+
+function stopNeonMotionSound() {
+  if (!audioContext || !neonMotionOscillator || !neonMotionGain) return;
+
+  const now = audioContext.currentTime;
+  const oscillator = neonMotionOscillator;
+  const gain = neonMotionGain;
+
+  gain.gain.cancelScheduledValues(now);
+  gain.gain.setTargetAtTime(0.0001, now, 0.035);
+
+  try {
+    oscillator.stop(now + 0.16);
+  } catch (_) {}
+
+  neonMotionOscillator = null;
+  neonMotionGain = null;
+  neonMotionFilter = null;
+}
+
+function updateNeonMotionSound(multiplier) {
+  if (!soundEnabled) {
+    stopNeonMotionSound();
+    return;
+  }
+
+  const ctx = ensureAudio();
+  if (!ctx || !audioBus) return;
+
+  const value = Math.max(1, Number(multiplier) || 1);
+  const frequency = Math.min(1800, 110 + Math.log(value) * 260);
+
+  if (!neonMotionOscillator) {
+    const oscillator = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    oscillator.type = "triangle";
+    oscillator.frequency.setValueAtTime(frequency, ctx.currentTime);
+
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(1400, ctx.currentTime);
+    filter.Q.value = 1.2;
+
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.025, ctx.currentTime + 0.18);
+
+    oscillator.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioBus);
+
+    oscillator.start();
+
+    neonMotionOscillator = oscillator;
+    neonMotionFilter = filter;
+    neonMotionGain = gain;
+  } else {
+    neonMotionOscillator.frequency.setTargetAtTime(
+      frequency,
+      ctx.currentTime,
+      0.12
+    );
+
+    neonMotionFilter.frequency.setTargetAtTime(
+      Math.min(5000, 1400 + value * 180),
+      ctx.currentTime,
+      0.18
+    );
+  }
 }
 
 function playTone(frequency, duration, type = "sine", volume = 0.1, delay = 0) {
@@ -174,6 +248,8 @@ $("soundToggle")?.addEventListener("click", () => {
   if (soundEnabled) {
     ensureAudio();
     playGameSound("click");
+  } else {
+    stopNeonMotionSound();
   }
 });
 
@@ -339,7 +415,7 @@ function animateGameDisplay() {
   const data = latestGame;
   let multiplier = Number(data?.multiplier || 1);
 
-  if (data?.phase === "running" && Number.isFinite(Number(data.startedAt))) {
+  if (!connectionLost && data?.phase === "running" && Number.isFinite(Number(data.startedAt))) {
     const elapsed = Math.max(0, Date.now() - Number(data.startedAt));
     multiplier = Number(Math.exp(elapsed / 10000).toFixed(2));
     if (Number.isFinite(Number(data.crashAt))) {
@@ -417,6 +493,12 @@ let soundRoundId = null;
 let lastSoundMilestone = 2;
 
 function handleGameSoundTransitions(previous, data) {
+  if (data.phase === "running") {
+    updateNeonMotionSound(data.multiplier);
+  } else {
+    stopNeonMotionSound();
+  }
+
   if (!previous || previous.roundId !== data.roundId) {
     if (soundRoundId !== data.roundId) {
       soundRoundId = data.roundId;
@@ -508,6 +590,7 @@ async function refresh() {
 
   try {
     const data = await api("/api/game");
+    connectionLost = false;
     handleGameSoundTransitions(latestGame, data);
     latestGame = data;
 
@@ -536,6 +619,8 @@ async function refresh() {
     renderHistory(data.history);
 
   } catch (error) {
+    connectionLost = true;
+    stopNeonMotionSound();
     showMessage("betMessage", error.message);
   } finally {
     refreshBusy = false;
