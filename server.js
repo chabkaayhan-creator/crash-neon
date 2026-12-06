@@ -629,7 +629,7 @@ async function beginRound() {
   game.startsAt = null;
   game.nextRoundAt = null;
   game.multiplier = 1;
-  game.startedAt = Date.now();
+  game.startedAt = new Date(result.rows[0].started_at).getTime();
 
   console.log("Round started:", roundId);
 
