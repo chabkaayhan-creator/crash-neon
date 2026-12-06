@@ -347,6 +347,7 @@ async function gameSnapshot(userId) {
     roundId: game.roundId,
     multiplier: game.multiplier,
     startedAt: game.startedAt,
+    serverNow: Date.now(),
     startsAt: game.startsAt,
     nextRoundAt: game.nextRoundAt,
     history: cachedHistory,

@@ -6,6 +6,7 @@ let currentUser = null;
 let latestGame = null;
 let refreshBusy = false;
 let connectionLost = false;
+let serverClockOffset = 0;
 let soundEnabled = false;
 let audioContext = null;
 
@@ -416,7 +417,7 @@ function animateGameDisplay() {
   let multiplier = Number(data?.multiplier || 1);
 
   if (!connectionLost && data?.phase === "running" && Number.isFinite(Number(data.startedAt))) {
-    const elapsed = Math.max(0, Date.now() - Number(data.startedAt));
+    const elapsed = Math.max(0, (Date.now() + serverClockOffset) - Number(data.startedAt));
     multiplier = Number(Math.exp(elapsed / 10000).toFixed(2));
     if (Number.isFinite(Number(data.crashAt))) {
       multiplier = Math.min(multiplier, Number(data.crashAt));
@@ -562,7 +563,7 @@ function updateRoundCountdown(data) {
     lastCountdownSecond = null;
   }
 
-  const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+  const seconds = Math.max(0, Math.ceil((deadline - (Date.now() + serverClockOffset)) / 1000));
 
   if (seconds > 0) {
     const label = phase === "crashed" ? "آماده‌سازی دور بعد" : "شروع دور جدید";
@@ -589,7 +590,16 @@ async function refresh() {
   refreshBusy = true;
 
   try {
+    const requestStartedAt = Date.now();
     const data = await api("/api/game");
+    const requestFinishedAt = Date.now();
+    const serverNow = Number(data.serverNow);
+    const requestDuration = requestFinishedAt - requestStartedAt;
+
+    if (Number.isFinite(serverNow) && requestDuration <= 2000) {
+      const requestMidpoint = (requestStartedAt + requestFinishedAt) / 2;
+      serverClockOffset = serverNow - requestMidpoint;
+    }
     connectionLost = false;
     handleGameSoundTransitions(latestGame, data);
     latestGame = data;
