@@ -5,6 +5,75 @@ let loggedIn = false;
 let currentUser = null;
 let latestGame = null;
 let refreshBusy = false;
+let soundEnabled = false;
+let audioContext = null;
+
+function ensureAudio() {
+  const AudioCtor = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtor) return null;
+  if (!audioContext) audioContext = new AudioCtor();
+  if (audioContext.state === "suspended") audioContext.resume();
+  return audioContext;
+}
+
+function playTone(frequency, duration, type = "sine", volume = 0.045, delay = 0) {
+  if (!soundEnabled) return;
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  const start = ctx.currentTime + delay;
+  const oscillator = ctx.createOscillator();
+  const gain = ctx.createGain();
+  oscillator.type = type;
+  oscillator.frequency.setValueAtTime(frequency, start);
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(volume, start + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  oscillator.connect(gain);
+  gain.connect(ctx.destination);
+  oscillator.start(start);
+  oscillator.stop(start + duration + 0.03);
+}
+
+function playGameSound(kind) {
+  if (!soundEnabled) return;
+
+  if (kind === "click") {
+    playTone(620, 0.055, "sine", 0.025);
+  } else if (kind === "launch") {
+    playTone(260, 0.18, "sawtooth", 0.035);
+    playTone(520, 0.24, "sine", 0.04, 0.12);
+    playTone(780, 0.3, "sine", 0.035, 0.25);
+  } else if (kind === "win") {
+    playTone(523, 0.16, "sine", 0.045);
+    playTone(659, 0.18, "sine", 0.045, 0.13);
+    playTone(784, 0.3, "sine", 0.05, 0.27);
+  } else if (kind === "loss") {
+    playTone(330, 0.2, "triangle", 0.045);
+    playTone(247, 0.32, "triangle", 0.04, 0.18);
+  } else if (kind === "crash") {
+    playTone(180, 0.38, "sawtooth", 0.055);
+    playTone(95, 0.48, "triangle", 0.045, 0.12);
+  } else if (kind === "tick") {
+    playTone(880, 0.075, "sine", 0.035);
+  }
+}
+
+document.addEventListener("click", event => {
+  const button = event.target.closest("button");
+  if (!button || button.disabled || button.id === "soundToggle") return;
+  playGameSound("click");
+});
+
+$("soundToggle")?.addEventListener("click", () => {
+  soundEnabled = !soundEnabled;
+  const button = $("soundToggle");
+  button.setAttribute("aria-pressed", String(soundEnabled));
+  button.textContent = soundEnabled ? "🔊 صدا روشن" : "🔇 فعال‌کردن صدا";
+  if (soundEnabled) {
+    ensureAudio();
+    playGameSound("click");
+  }
+});
 
 async function api(url, method = "GET", data) {
   const response = await fetch(url, {
@@ -199,7 +268,7 @@ function renderHistory(history) {
 
 function updateBetInterface(data) {
   const bet = data.myBet;
-  const phase = data.phase;
+  const phase = data.phase; // COUNTDOWN_DEBUG
 
   const betButton = $("betBtn");
   const cashoutButton = $("cashoutBtn");
@@ -242,12 +311,102 @@ function updateBetInterface(data) {
   }
 }
 
+let soundRoundId = null;
+let lastSoundMilestone = 2;
+
+function handleGameSoundTransitions(previous, data) {
+  if (!previous || previous.roundId !== data.roundId) {
+    if (soundRoundId !== data.roundId) {
+      soundRoundId = data.roundId;
+      lastSoundMilestone = 2;
+    }
+    return;
+  }
+
+  if (previous.phase !== "running" && data.phase === "running") {
+    playGameSound("launch");
+  }
+
+  if (previous.phase === "running" && data.phase === "crashed") {
+    playGameSound("crash");
+  }
+
+  const oldBet = previous.myBet;
+  const newBet = data.myBet;
+
+  if (oldBet && newBet && oldBet.id === newBet.id && oldBet.status === "active") {
+    if (newBet.status === "cashed_out") {
+      playGameSound("win");
+    } else if (newBet.status === "lost") {
+      playGameSound("loss");
+    }
+  }
+
+  if (data.phase === "running") {
+    const milestone = Math.floor(Number(data.multiplier || 1) * 2);
+    if (milestone > lastSoundMilestone) {
+      lastSoundMilestone = milestone;
+      playGameSound("tick");
+    }
+  }
+}
+let lastCountdownSecond = null;
+let lastCountdownKey = null;
+
+function updateRoundCountdown(data) {
+  const el = $("roundCountdown");
+  if (!el) return;
+
+  const phase = data.phase;
+  const deadline = phase === "waiting"
+    ? Number(data.startsAt)
+    : phase === "crashed"
+      ? Number(data.nextRoundAt)
+      : 0;
+
+  if (!["waiting", "crashed"].includes(phase) || !Number.isFinite(deadline) || deadline <= 0) {
+    el.textContent = "";
+    el.classList.remove("active");
+    lastCountdownSecond = null;
+    lastCountdownKey = null;
+    return;
+  }
+
+  const key = String(data.roundId) + ":" + phase;
+  if (key !== lastCountdownKey) {
+    lastCountdownKey = key;
+    lastCountdownSecond = null;
+  }
+
+  const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+
+  if (seconds > 0) {
+    const label = phase === "crashed" ? "آماده‌سازی دور بعد" : "شروع دور جدید";
+    el.innerHTML =
+      '<span class="countdown-label">' + label + '</span>' +
+      '<strong class="countdown-number">' + seconds.toLocaleString("fa-IR") + '</strong>' +
+      '<span class="countdown-unit">ثانیه</span>';
+    el.classList.add("active");
+
+    if (seconds !== lastCountdownSecond) {
+      lastCountdownSecond = seconds;
+      playGameSound("tick");
+    }
+  } else {
+    el.innerHTML = '<span class="countdown-ready">' +
+      (phase === "crashed" ? "در حال آماده‌سازی دور بعدی..." : "آماده پرتاب!") +
+      '</span>';
+    el.classList.add("active");
+    lastCountdownSecond = 0;
+  }
+}
 async function refresh() {
   if (refreshBusy) return;
   refreshBusy = true;
 
   try {
     const data = await api("/api/game");
+    handleGameSoundTransitions(latestGame, data);
     latestGame = data;
 
     if (data.balance !== null && data.balance !== undefined) {
@@ -264,6 +423,8 @@ async function refresh() {
     if ($("gameStatus")) {
       $("gameStatus").textContent = statuses[data.phase] || "";
     }
+
+    updateRoundCountdown(data);
 
     if ($("plannedCrashNotice")) {
       $("plannedCrashNotice").textContent = "";

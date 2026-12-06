@@ -86,6 +86,7 @@
     <section id="gamePanel" class="hidden">
       <div class="game panel">
         <div class="game-title">CRASH NEON</div>
+        <button type="button" id="soundToggle" class="sound-toggle" aria-pressed="false">🔇 فعال‌کردن صدا</button>
 
         <div id="onlineCounter" style="margin:12px auto;text-align:center;color:#c8ffd8;font-size:14px;">
           <span style="color:#35e879;">●</span>
@@ -95,6 +96,7 @@
 
         <div id="multiplier">1.00x</div>
         <div id="gameStatus">در انتظار دور بعدی...</div>
+        <div id="roundCountdown" class="round-countdown" aria-live="polite"></div>
         <div id="plannedCrashNotice" class="message" aria-live="polite"></div>
 
         <div class="track">

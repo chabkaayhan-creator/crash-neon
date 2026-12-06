@@ -692,3 +692,509 @@ footer {
   filter: brightness(1.15);
   box-shadow: 0 0 20px rgba(34, 158, 217, .45);
 }
+
+/* CRASH NEON - Professional game visual upgrade */
+.game {
+  position: relative;
+  isolation: isolate;
+  border: 1px solid rgba(255, 55, 85, .55);
+  border-radius: 20px;
+  background:
+    radial-gradient(ellipse at 50% 85%, rgba(150, 15, 45, .38), transparent 55%),
+    linear-gradient(145deg, #17121c, #09090f 75%);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.06),
+    0 12px 40px rgba(0,0,0,.35),
+    0 0 28px rgba(255,35,65,.12);
+}
+
+.game-title {
+  font-size: 15px;
+  text-shadow: 0 0 8px #ff263f, 0 0 24px #ff263f88;
+}
+
+#multiplier {
+  position: relative;
+  display: inline-block;
+  padding: 4px 22px;
+  text-shadow:
+    0 0 8px rgba(255,45,75,.9),
+    0 0 24px rgba(255,35,65,.65),
+    0 0 48px rgba(255,35,65,.3);
+  transition: color .2s, text-shadow .2s;
+}
+
+.track {
+  border-radius: 16px;
+  border-color: rgba(255,65,90,.42);
+  background:
+    radial-gradient(ellipse at 15% 100%, rgba(255,35,65,.22), transparent 48%),
+    linear-gradient(180deg, #11111b, #190d16);
+  box-shadow:
+    inset 0 0 35px rgba(0,0,0,.7),
+    0 0 22px rgba(255,35,65,.13);
+}
+
+.track-line {
+  height: 3px;
+  background: linear-gradient(90deg, transparent, #ff405b, #ff9b75);
+  box-shadow: 0 0 8px #ff405b, 0 0 18px #ff263f99;
+}
+
+.rocket {
+  filter:
+    drop-shadow(0 0 9px #ff405b)
+    drop-shadow(0 0 20px rgba(255,38,63,.7));
+}
+
+.buttons button {
+  min-height: 48px;
+  border-radius: 12px;
+  font-weight: 800;
+  letter-spacing: .2px;
+  transition: transform .16s ease, box-shadow .2s ease, filter .2s ease;
+}
+
+.buttons button:not(:disabled):hover {
+  transform: translateY(-2px);
+  filter: brightness(1.12);
+  box-shadow: 0 7px 22px rgba(255,38,63,.2);
+}
+
+.buttons .cashout:not(:disabled):hover {
+  box-shadow: 0 7px 24px rgba(0,201,139,.3);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .game:not(:has(.rocket.exploded)) .track::before {
+    animation-duration: 8s;
+  }
+}
+
+
+/* Neon blue sound control */
+.sound-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 12px auto;
+  padding: 9px 18px;
+  border: 1px solid #20cfff88;
+  border-radius: 30px;
+  background: linear-gradient(135deg, #063b58, #071b32);
+  color: #71e7ff;
+  font-weight: 800;
+  box-shadow: 0 0 12px #00bfff33, inset 0 0 12px #00bfff18;
+  cursor: pointer;
+}
+
+.sound-toggle:hover {
+  box-shadow: 0 0 22px #00bfff77;
+  filter: brightness(1.2);
+}
+
+
+/* CRASH NEON - Premium Obsidian UI */
+:root {
+  color-scheme: dark;
+  --premium-bg: #080b10;
+  --premium-panel: #111720;
+  --premium-border: rgba(174, 195, 215, .13);
+  --premium-silver: #e8edf4;
+  --premium-muted: #91a0b2;
+  --premium-cyan: #42c9ed;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  color: var(--premium-silver);
+  background:
+    radial-gradient(ellipse at 50% -20%, rgba(40, 91, 115, .17), transparent 55%),
+    radial-gradient(ellipse at 100% 70%, rgba(25, 43, 62, .13), transparent 45%),
+    var(--premium-bg);
+}
+
+.topbar {
+  background: rgba(9, 13, 19, .82);
+  border-bottom: 1px solid var(--premium-border);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.logo {
+  color: #f4f7fb;
+  text-shadow: 0 0 18px rgba(66, 201, 237, .16);
+  letter-spacing: 2px;
+}
+
+.panel {
+  background: linear-gradient(145deg, rgba(24, 33, 45, .96), rgba(13, 18, 26, .98));
+  border: 1px solid var(--premium-border);
+  border-radius: 19px;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.035),
+    0 14px 38px rgba(0,0,0,.22);
+  transition: border-color .22s ease, box-shadow .22s ease, transform .22s ease;
+}
+
+.panel:hover {
+  border-color: rgba(117, 169, 194, .25);
+  box-shadow: 0 16px 42px rgba(0,0,0,.28);
+}
+
+h1, h2, h3, label {
+  color: #e9eef5;
+}
+
+input, select, textarea {
+  color: #f0f4f8;
+  background: rgba(5, 10, 16, .78);
+  border: 1px solid rgba(160, 180, 200, .17);
+  border-radius: 11px;
+  transition: border-color .2s ease, box-shadow .2s ease;
+}
+
+input::placeholder, textarea::placeholder {
+  color: #748397;
+}
+
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: rgba(66, 201, 237, .65);
+  box-shadow: 0 0 0 3px rgba(66, 201, 237, .09);
+}
+
+button, .small {
+  border: 1px solid rgba(112, 185, 211, .24);
+  border-radius: 11px;
+  background: linear-gradient(145deg, #263b4c, #172735);
+  color: #f3f8fc;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.07);
+  transition: transform .18s ease, border-color .2s ease, box-shadow .2s ease, filter .2s ease;
+}
+
+button:hover:not(:disabled), .small:hover {
+  border-color: rgba(66, 201, 237, .58);
+  box-shadow: 0 7px 22px rgba(35, 155, 190, .13);
+  filter: brightness(1.12);
+}
+
+button:active:not(:disabled) {
+  transform: scale(.975);
+}
+
+button:disabled {
+  filter: saturate(.35);
+}
+
+.secondary {
+  background: linear-gradient(145deg, #303b49, #202a36);
+  border-color: rgba(180, 195, 210, .15);
+}
+
+.cashout {
+  background: linear-gradient(145deg, #087e65, #075443);
+  border-color: rgba(64, 220, 170, .28);
+}
+
+.cashout:hover:not(:disabled) {
+  box-shadow: 0 7px 22px rgba(0, 201, 139, .2);
+}
+
+#balance {
+  color: #b9eaf6;
+  text-shadow: 0 0 14px rgba(66, 201, 237, .15);
+}
+
+.game {
+  border: 1px solid rgba(108, 164, 190, .24);
+  border-radius: 23px;
+  background:
+    radial-gradient(ellipse at 50% 90%, rgba(25, 102, 133, .15), transparent 55%),
+    linear-gradient(150deg, #151d28, #090e15 76%);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.055),
+    0 18px 55px rgba(0,0,0,.38),
+    0 0 30px rgba(35, 155, 190, .045);
+}
+
+.game-title {
+  color: #dce7f0;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 5px;
+  text-shadow: 0 0 18px rgba(66, 201, 237, .22);
+}
+
+#multiplier {
+  color: #f0f7fc;
+  text-shadow:
+    0 0 12px rgba(66, 201, 237, .27),
+    0 0 34px rgba(66, 201, 237, .12);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -2px;
+}
+
+.track {
+  border: 1px solid rgba(112, 160, 185, .18);
+  border-radius: 17px;
+  background:
+    radial-gradient(ellipse at 20% 100%, rgba(30, 130, 165, .12), transparent 50%),
+    linear-gradient(180deg, #0b131d, #101923);
+  box-shadow:
+    inset 0 0 38px rgba(0,0,0,.62),
+    0 8px 24px rgba(0,0,0,.2);
+}
+
+.track-line {
+  background: linear-gradient(90deg, transparent, #3b9ebc, #a1eaff);
+  box-shadow: 0 0 7px rgba(66, 201, 237, .65), 0 0 17px rgba(66, 201, 237, .18);
+}
+
+.rocket {
+  filter:
+    drop-shadow(0 0 7px rgba(90, 207, 239, .55))
+    drop-shadow(0 0 17px rgba(49, 154, 205, .28));
+}
+
+.rocket.exploded::before {
+  background: radial-gradient(circle, rgba(255,255,255,.95) 0%, rgba(255,111,100,.8) 17%, rgba(255,65,65,.35) 42%, transparent 72%);
+}
+
+.message {
+  color: #b5c3d1;
+}
+
+.sound-toggle {
+  border: 1px solid rgba(66, 201, 237, .35);
+  background: linear-gradient(145deg, #172b38, #101b27);
+  color: #a9e9fa;
+  box-shadow: 0 0 15px rgba(66, 201, 237, .07);
+}
+
+.sound-toggle:hover {
+  border-color: rgba(66, 201, 237, .7);
+  box-shadow: 0 0 20px rgba(66, 201, 237, .15);
+}
+
+@media (max-width: 520px) {
+  .panel {
+    border-radius: 15px;
+    padding: 17px;
+  }
+
+  .game {
+    border-radius: 18px;
+  }
+
+  .game-title {
+    letter-spacing: 3px;
+  }
+
+  #multiplier {
+    letter-spacing: -1px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel, button, .small, input {
+    transition: none !important;
+  }
+}
+/* Premium multiplier and rocket presentation */
+#multiplier {
+  min-width: 190px;
+  padding: 8px 24px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,.008));
+  border: 1px solid rgba(130, 190, 215, .12);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.045), 0 10px 30px rgba(0,0,0,.15);
+  transition: color .2s ease, text-shadow .2s ease, transform .2s ease;
+}
+
+#gameStatus {
+  color: #aebdca;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: .2px;
+  min-height: 24px;
+  text-shadow: 0 1px 8px rgba(0,0,0,.4);
+}
+
+.track {
+  min-height: 180px;
+  perspective: 700px;
+}
+
+.track::before {
+  opacity: .38;
+  background-size: 42px 42px;
+  animation: premium-stars 18s linear infinite;
+}
+
+.track::after {
+  opacity: .55;
+  filter: blur(12px);
+}
+
+.rocket {
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 48px;
+  line-height: 1;
+  will-change: left, transform, filter;
+  animation: premium-rocket-float 1.7s ease-in-out infinite;
+  transition: left .12s linear, filter .2s ease;
+}
+
+.rocket:not(.exploded) {
+  filter: drop-shadow(0 0 7px rgba(120, 220, 255, .48))
+          drop-shadow(0 0 18px rgba(45, 165, 210, .25));
+}
+
+.rocket.exploded {
+  animation: rocket-explosion .7s ease-out forwards;
+}
+
+.track-line {
+  border-radius: 99px;
+  transform-origin: left center;
+}
+
+@keyframes premium-rocket-float {
+  0%, 100% { transform: translateY(0) rotate(-2deg); }
+  50% { transform: translateY(-7px) rotate(2deg); }
+}
+
+@keyframes premium-stars {
+  from { background-position: 0 0; }
+  to { background-position: 84px 42px; }
+}
+
+@media (max-width: 520px) {
+  #multiplier {
+    min-width: 150px;
+    padding: 7px 16px;
+  }
+
+  .rocket {
+    font-size: 40px;
+  }
+
+  .track {
+    min-height: 155px;
+  }
+}
+/* Round countdown */
+.round-countdown {
+  display: none;
+  margin-top: 10px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 800;
+  color: #ffffff;
+  background: rgba(0, 220, 180, 0.14);
+  border: 1px solid rgba(0, 220, 180, 0.4);
+}
+
+.round-countdown.active {
+  display: block;
+}
+
+/* CRASH NEON premium round countdown */
+.round-countdown {
+  min-height: 34px;
+  margin: 10px auto 14px;
+  padding: 8px 18px;
+  width: fit-content;
+  max-width: 90%;
+  border: 1px solid rgba(160, 190, 205, .18);
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(255,255,255,.055), rgba(90,160,190,.035));
+  color: #dce8ef;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: .3px;
+  text-align: center;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity .2s ease, transform .2s ease;
+}
+.round-countdown.active {
+  opacity: 1;
+  transform: translateY(0);
+  text-shadow: 0 0 12px rgba(120, 205, 230, .18);
+}
+@media (max-width: 520px) {
+  .round-countdown {
+    font-size: 13px;
+    padding: 7px 12px;
+  }
+}
+/* CRASH NEON countdown premium display v2 */
+.round-countdown {
+  display: none;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-width: 190px;
+  min-height: 76px;
+  margin: 14px auto;
+  padding: 10px 22px;
+  border: 1px solid rgba(190, 210, 220, .24);
+  border-radius: 18px;
+  background: linear-gradient(145deg, rgba(225, 235, 240, .09), rgba(20, 35, 45, .72));
+  box-shadow: inset 0 1px rgba(255,255,255,.07), 0 8px 28px rgba(0,0,0,.24);
+  color: #e7f0f4;
+  opacity: 0;
+  transform: translateY(5px);
+  transition: opacity .22s ease, transform .22s ease;
+}
+.round-countdown.active {
+  display: flex;
+  opacity: 1;
+  transform: translateY(0);
+}
+.countdown-label {
+  color: #b9c9d1;
+  font-size: 13px;
+  font-weight: 700;
+}
+.countdown-number {
+  display: inline-block;
+  min-width: 42px;
+  color: #eaf7fb;
+  font-size: 38px;
+  line-height: 1;
+  font-weight: 900;
+  text-shadow: 0 0 12px rgba(105, 220, 240, .32);
+  animation: countdownPulse .75s ease-in-out infinite alternate;
+}
+.countdown-unit {
+  color: #91cbd5;
+  font-size: 12px;
+  font-weight: 700;
+}
+.countdown-ready {
+  color: #b9f4e7;
+  font-size: 14px;
+  font-weight: 800;
+  text-shadow: 0 0 12px rgba(100, 230, 195, .2);
+}
+@keyframes countdownPulse {
+  from { transform: scale(1); }
+  to { transform: scale(1.09); }
+}
+@media (max-width: 520px) {
+  .round-countdown { gap: 8px; min-width: 170px; padding: 9px 14px; }
+  .countdown-label { font-size: 11px; }
+  .countdown-number { font-size: 32px; }
+}

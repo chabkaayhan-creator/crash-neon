@@ -347,6 +347,8 @@ async function gameSnapshot(userId) {
     roundId: game.roundId,
     multiplier: game.multiplier,
     startedAt: game.startedAt,
+    startsAt: game.startsAt,
+    nextRoundAt: game.nextRoundAt,
     history: cachedHistory,
     myBet,
     balance,
@@ -383,7 +385,7 @@ async function startRound() {
   await pool.query("UPDATE rounds SET crash_point = $1 WHERE id = $2", [crashAt, roundId]);
   game = {
     phase: "waiting", roundId, multiplier: 1, crashAt,
-    startedAt: null, nextRoundScheduled: false, plannedCrash
+    startedAt: null, startsAt: Date.now() + 5000, nextRoundAt: null, nextRoundScheduled: false, plannedCrash
   };
   setTimeout(() => retryBeginRound(roundId), 5000);
 }
@@ -512,6 +514,7 @@ async function finishRound(roundId) {
       if (!game.nextRoundScheduled) {
         game.nextRoundScheduled = true;
 
+        game.nextRoundAt = Date.now() + 3000;
         setTimeout(() => retryStartRound(roundId), 3000)
       }
     }
@@ -622,6 +625,8 @@ async function beginRound() {
   }
 
   game.phase = "running";
+  game.startsAt = null;
+  game.nextRoundAt = null;
   game.multiplier = 1;
   game.startedAt = Date.now();
 
