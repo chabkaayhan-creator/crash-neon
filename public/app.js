@@ -8,56 +8,158 @@ let refreshBusy = false;
 let soundEnabled = false;
 let audioContext = null;
 
+let audioBus = null;
+let audioMaster = null;
+
 function ensureAudio() {
   const AudioCtor = window.AudioContext || window.webkitAudioContext;
   if (!AudioCtor) return null;
-  if (!audioContext) audioContext = new AudioCtor();
+
+  if (!audioContext) {
+    audioContext = new AudioCtor();
+    const compressor = audioContext.createDynamicsCompressor();
+    compressor.threshold.value = -18;
+    compressor.knee.value = 20;
+    compressor.ratio.value = 5;
+    compressor.attack.value = 0.003;
+    compressor.release.value = 0.2;
+
+    const master = audioContext.createGain();
+    master.gain.value = 1.3;
+    compressor.connect(master);
+    master.connect(audioContext.destination);
+
+    audioBus = compressor;
+    audioMaster = master;
+  }
+
   if (audioContext.state === "suspended") audioContext.resume();
   return audioContext;
 }
 
-function playTone(frequency, duration, type = "sine", volume = 0.045, delay = 0) {
+function playTone(frequency, duration, type = "sine", volume = 0.1, delay = 0) {
   if (!soundEnabled) return;
   const ctx = ensureAudio();
-  if (!ctx) return;
+  if (!ctx || !audioBus) return;
+
   const start = ctx.currentTime + delay;
   const oscillator = ctx.createOscillator();
+  const filter = ctx.createBiquadFilter();
   const gain = ctx.createGain();
+
   oscillator.type = type;
-  oscillator.frequency.setValueAtTime(frequency, start);
+  oscillator.frequency.setValueAtTime(Math.max(20, frequency), start);
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(9000, start);
+  filter.Q.value = 0.7;
+
+  const peak = Math.min(0.2, Math.max(0.0001, volume));
   gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(volume, start + 0.015);
+  gain.gain.exponentialRampToValueAtTime(peak, start + 0.025);
   gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-  oscillator.connect(gain);
-  gain.connect(ctx.destination);
+
+  oscillator.connect(filter);
+  filter.connect(gain);
+  gain.connect(audioBus);
+
   oscillator.start(start);
-  oscillator.stop(start + duration + 0.03);
+  oscillator.stop(start + duration + 0.04);
+}
+
+function playSweep(from, to, duration, type = "sawtooth", volume = 0.1, delay = 0) {
+  if (!soundEnabled) return;
+  const ctx = ensureAudio();
+  if (!ctx || !audioBus) return;
+
+  const start = ctx.currentTime + delay;
+  const oscillator = ctx.createOscillator();
+  const filter = ctx.createBiquadFilter();
+  const gain = ctx.createGain();
+
+  oscillator.type = type;
+  oscillator.frequency.setValueAtTime(Math.max(20, from), start);
+  oscillator.frequency.exponentialRampToValueAtTime(Math.max(20, to), start + duration);
+
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(5000, start);
+  filter.frequency.exponentialRampToValueAtTime(1200, start + duration);
+
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.linearRampToValueAtTime(Math.min(0.16, volume), start + 0.04);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+  oscillator.connect(filter);
+  filter.connect(gain);
+  gain.connect(audioBus);
+
+  oscillator.start(start);
+  oscillator.stop(start + duration + 0.04);
+}
+
+function playNoise(duration, volume = 0.1, delay = 0) {
+  if (!soundEnabled) return;
+  const ctx = ensureAudio();
+  if (!ctx || !audioBus) return;
+
+  const start = ctx.currentTime + delay;
+  const length = Math.max(1, Math.floor(ctx.sampleRate * duration));
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const channel = buffer.getChannelData(0);
+
+  for (let i = 0; i < length; i++) {
+    channel[i] = (Math.random() * 2 - 1) * (1 - i / length);
+  }
+
+  const source = ctx.createBufferSource();
+  const filter = ctx.createBiquadFilter();
+  const gain = ctx.createGain();
+
+  source.buffer = buffer;
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(1800, start);
+  filter.frequency.exponentialRampToValueAtTime(120, start + duration);
+
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.linearRampToValueAtTime(Math.min(0.18, volume), start + 0.025);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+  source.connect(filter);
+  filter.connect(gain);
+  gain.connect(audioBus);
+  source.start(start);
+  source.stop(start + duration + 0.03);
 }
 
 function playGameSound(kind) {
   if (!soundEnabled) return;
 
   if (kind === "click") {
-    playTone(620, 0.055, "sine", 0.025);
+    playTone(740, 0.075, "sine", 0.075);
+    playTone(1120, 0.09, "sine", 0.035, 0.035);
   } else if (kind === "launch") {
-    playTone(260, 0.18, "sawtooth", 0.035);
-    playTone(520, 0.24, "sine", 0.04, 0.12);
-    playTone(780, 0.3, "sine", 0.035, 0.25);
+    playSweep(130, 620, 0.75, "sawtooth", 0.12);
+    playTone(260, 0.42, "sine", 0.075, 0.08);
+    playTone(520, 0.5, "triangle", 0.055, 0.28);
+    playTone(780, 0.42, "sine", 0.045, 0.52);
   } else if (kind === "win") {
-    playTone(523, 0.16, "sine", 0.045);
-    playTone(659, 0.18, "sine", 0.045, 0.13);
-    playTone(784, 0.3, "sine", 0.05, 0.27);
+    playTone(523, 0.28, "sine", 0.11);
+    playTone(659, 0.3, "sine", 0.105, 0.14);
+    playTone(784, 0.34, "sine", 0.11, 0.28);
+    playTone(1047, 0.55, "triangle", 0.085, 0.43);
+    playTone(1318, 0.4, "sine", 0.045, 0.62);
   } else if (kind === "loss") {
-    playTone(330, 0.2, "triangle", 0.045);
-    playTone(247, 0.32, "triangle", 0.04, 0.18);
+    playTone(392, 0.28, "triangle", 0.095);
+    playTone(311, 0.32, "triangle", 0.09, 0.18);
+    playTone(233, 0.5, "sine", 0.085, 0.38);
   } else if (kind === "crash") {
-    playTone(180, 0.38, "sawtooth", 0.055);
-    playTone(95, 0.48, "triangle", 0.045, 0.12);
+    playSweep(420, 48, 0.72, "sawtooth", 0.15);
+    playNoise(0.75, 0.15, 0.04);
+    playTone(72, 0.65, "sine", 0.13, 0.08);
   } else if (kind === "tick") {
-    playTone(880, 0.075, "sine", 0.035);
+    playTone(1046, 0.09, "sine", 0.065);
+    playTone(1568, 0.07, "sine", 0.025, 0.025);
   }
 }
-
 document.addEventListener("click", event => {
   const button = event.target.closest("button");
   if (!button || button.disabled || button.id === "soundToggle") return;
