@@ -7,6 +7,8 @@ let latestGame = null;
 let refreshBusy = false;
 let connectionLost = false;
 let serverClockOffset = 0;
+let displayRoundId = null;
+let lastDisplayedMultiplier = 1;
 let soundEnabled = false;
 let audioContext = null;
 
@@ -254,12 +256,13 @@ $("soundToggle")?.addEventListener("click", () => {
   }
 });
 
-async function api(url, method = "GET", data) {
+async function api(url, method = "GET", data, signal) {
   const response = await fetch(url, {
     method,
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
-    body: data !== undefined ? JSON.stringify(data) : undefined
+    body: data !== undefined ? JSON.stringify(data) : undefined,
+    signal
   });
 
   const result = await response.json().catch(() => ({}));
@@ -414,13 +417,33 @@ function updateRocket(multiplier) {
 
 function animateGameDisplay() {
   const data = latestGame;
-  let multiplier = Number(data?.multiplier || 1);
+  let multiplier = 1;
 
-  if (!connectionLost && data?.phase === "running" && Number.isFinite(Number(data.startedAt))) {
-    const elapsed = Math.max(0, (Date.now() + serverClockOffset) - Number(data.startedAt));
-    multiplier = Number(Math.exp(elapsed / 10000).toFixed(2));
-    if (Number.isFinite(Number(data.crashAt))) {
-      multiplier = Math.min(multiplier, Number(data.crashAt));
+  if (data) {
+    if (displayRoundId !== data.roundId) {
+      displayRoundId = data.roundId;
+      lastDisplayedMultiplier = 1;
+    }
+
+    if (data.phase === "running") {
+      if (!connectionLost && Number.isFinite(Number(data.startedAt))) {
+        const elapsed = Math.max(
+          0,
+          Date.now() + serverClockOffset - Number(data.startedAt)
+        );
+        const calculated = Number(Math.exp(elapsed / 10000).toFixed(2));
+        multiplier = Math.max(lastDisplayedMultiplier, calculated);
+      } else {
+        multiplier = lastDisplayedMultiplier;
+      }
+      lastDisplayedMultiplier = multiplier;
+    } else if (data.phase === "crashed") {
+      multiplier = Number(data.multiplier);
+      if (!Number.isFinite(multiplier)) multiplier = lastDisplayedMultiplier;
+      lastDisplayedMultiplier = multiplier;
+    } else {
+      multiplier = 1;
+      lastDisplayedMultiplier = 1;
     }
   }
 
@@ -429,7 +452,6 @@ function animateGameDisplay() {
   updateRocket(multiplier);
   requestAnimationFrame(animateGameDisplay);
 }
-
 requestAnimationFrame(animateGameDisplay);
 function renderHistory(history) {
   const container = $("history");
@@ -591,7 +613,14 @@ async function refresh() {
 
   try {
     const requestStartedAt = Date.now();
-    const data = await api("/api/game");
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5000);
+    let data;
+    try {
+      data = await api("/api/game", "GET", undefined, controller.signal);
+    } finally {
+      clearTimeout(timeoutId);
+    }
     const requestFinishedAt = Date.now();
     const serverNow = Number(data.serverNow);
     const requestDuration = requestFinishedAt - requestStartedAt;
